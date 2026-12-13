@@ -103,6 +103,7 @@ const els = {
   revealedOriginalCode: document.getElementById('revealed-original-code'),
   summaryCount: document.getElementById('summary-count'),
   summaryFill: document.getElementById('summary-fill'),
+  shortcutHint: document.getElementById('shortcut-hint'),
   runTestsBtn: document.getElementById('run-tests-btn'),
   breakCodeBtn: document.getElementById('break-code-btn'),
 };
@@ -252,10 +253,77 @@ function compactSingleLine(text, emptyLabel) {
     .join(' · ');
 }
 
+function splitPrintedLines(text) {
+  if (text === null || text === undefined) {
+    return [];
+  }
+  const str = String(text);
+  if (str === '' || str === '(no output)') {
+    return [];
+  }
+  const normalized = str.replace(/\r\n/g, '\n').replace(/\n$/, '');
+  if (normalized === '') {
+    return [''];
+  }
+  return normalized.split('\n');
+}
+
+function buildDisplayRuns(runs) {
+  if (!runs || runs.length === 0) {
+    return [];
+  }
+  // When there is no stdin (single empty-stdin run) and results exist, expand one row per printed output line.
+  if (runs.length === 1 && runs[0].stdin === '' && runs[0].status !== 'pending') {
+    const expRaw = String(runs[0].expected ?? '');
+    const actRaw = String(runs[0].actual ?? '');
+    if (
+      (expRaw === '' || expRaw === '(no output)') &&
+      (actRaw === '' || actRaw === '(no output)')
+    ) {
+      return [
+        {
+          labelPrefix: 'LINE',
+          stdin: '',
+          expected: '(no output)',
+          actual: '(no output)',
+          passed: Boolean(runs[0].passed),
+        },
+      ];
+    }
+
+    const expLines = splitPrintedLines(expRaw);
+    const actLines = splitPrintedLines(actRaw);
+    const count = Math.max(expLines.length, actLines.length);
+    const expanded = [];
+    for (let i = 0; i < count; i++) {
+      const hasExp = i < expLines.length;
+      const hasAct = i < actLines.length;
+      const expLine = hasExp ? expLines[i] : '(none)';
+      const actLine = hasAct ? actLines[i] : '(missing)';
+      expanded.push({
+        labelPrefix: 'LINE',
+        stdin: '',
+        expected: expLine,
+        actual: actLine,
+        passed: hasExp && hasAct && expLine === actLine,
+      });
+    }
+    return expanded;
+  }
+  return runs;
+}
+
 function updateSummaryBar(passedCount, totalCount, tone) {
   els.summaryCount.dataset.tone = tone;
+  if (tone === 'pending') {
+    els.summaryCount.textContent = '—';
+    els.summaryFill.dataset.tone = 'pending';
+    els.summaryFill.style.width = '0%';
+    els.summaryFill.parentElement?.setAttribute('aria-valuenow', '0');
+    return;
+  }
   els.summaryCount.textContent = `${passedCount}/${totalCount}`;
-  const pct = totalCount > 0 && tone !== 'pending' ? Math.round((passedCount / totalCount) * 100) : 0;
+  const pct = totalCount > 0 ? Math.round((passedCount / totalCount) * 100) : 0;
   els.summaryFill.dataset.tone = tone;
   els.summaryFill.style.width = `${pct}%`;
   els.summaryFill.parentElement?.setAttribute('aria-valuenow', String(pct));
@@ -299,15 +367,21 @@ function renderProgramRuns(runs, transitionMode = 'instant') {
 
     const idEl = document.createElement('div');
     idEl.className = 'run-id';
-    idEl.textContent = `RUN_${String(index + 1).padStart(2, '0')}`;
+    const prefix = run.labelPrefix || 'RUN';
+    idEl.textContent = `${prefix}_${String(index + 1).padStart(2, '0')}`;
 
     const ioEl = document.createElement('div');
     ioEl.className = 'run-io';
-    const stdinText = compactSingleLine(run.stdin, '(no stdin)');
-    const expectedText =
-      run.status === 'pending' ? 'awaiting run' : compactSingleLine(run.expected, '(no output)');
-    ioEl.textContent = `${stdinText} → ${expectedText}`;
-    ioEl.title = `${run.stdin || '(no stdin)'}\n→\n${run.expected ?? ''}`;
+    if (run.labelPrefix === 'LINE') {
+      ioEl.textContent = `expected: ${run.expected}`;
+      ioEl.title = `Expected line ${index + 1}: ${run.expected}`;
+    } else {
+      const stdinText = compactSingleLine(run.stdin, '(no stdin)');
+      const expectedText =
+        run.status === 'pending' ? 'awaiting run' : compactSingleLine(run.expected, '(no output)');
+      ioEl.textContent = `${stdinText} → ${expectedText}`;
+      ioEl.title = `${run.stdin || '(no stdin)'}\n→\n${run.expected ?? ''}`;
+    }
 
     center.appendChild(idEl);
     center.appendChild(ioEl);
@@ -581,16 +655,17 @@ async function handleBreakCodeClick(event) {
     els.roundSummary.textContent =
       `SABOTAGE ACTIVE · ${res.bug_count} BUG${res.bug_count > 1 ? 'S' : ''} (${String(res.difficulty).toUpperCase()} · ${String(res.compare_mode).toUpperCase()}${sourceTag})`;
 
-    const runs = res.visible_inputs.map((block, i) => ({
+    const rawRuns = res.visible_inputs.map((block, i) => ({
       stdin: block,
       expected: res.expected_texts[i],
       actual: res.mutated_texts[i],
       passed: res.expected_texts[i] === res.mutated_texts[i],
     }));
-    renderProgramRuns(runs, 'sabotage');
+    const displayRuns = buildDisplayRuns(rawRuns);
+    renderProgramRuns(displayRuns, 'sabotage');
 
-    const visPassed = runs.filter((r) => r.passed).length;
-    updateSummaryBar(visPassed, runs.length, 'sabotage');
+    const visPassed = displayRuns.filter((r) => r.passed).length;
+    updateSummaryBar(visPassed, displayRuns.length, 'sabotage');
 
     els.hiddenSummary.textContent =
       res.hidden_inputs.length > 0
@@ -672,18 +747,20 @@ async function handleRunTestsClick() {
         return;
       }
 
-      const runs = res.visible_results.map((r) => ({
+      const rawRuns = res.visible_results.map((r) => ({
         stdin: r.input_block,
         expected: r.expected,
         actual: r.actual,
         passed: r.passed,
       }));
-      renderProgramRuns(runs, 'clean-enter');
+      const displayRuns = buildDisplayRuns(rawRuns);
+      renderProgramRuns(displayRuns, 'clean-enter');
       els.roundSummary.textContent = 'BASELINE CLEAN';
-      updateSummaryBar(runs.length, runs.length, 'verified');
+      const basePassed = displayRuns.filter((r) => r.passed).length;
+      updateSummaryBar(basePassed, displayRuns.length, 'verified');
       setBanner(
         els.checkFeedback,
-        `VERIFIED CLEAN — ${runs.length} PROGRAM RUN(S) EXECUTED CLEANLY.`,
+        `VERIFIED CLEAN — ${displayRuns.length} OUTPUT CHECK(S) PASSED.`,
         'verified'
       );
       return;
@@ -718,18 +795,19 @@ async function handleRunTestsClick() {
       return;
     }
 
-    const runs = res.visible_results.map((r) => ({
+    const rawRuns = res.visible_results.map((r) => ({
       stdin: r.input_block,
       expected: r.expected,
       actual: r.actual,
       passed: r.passed,
     }));
+    const displayRuns = buildDisplayRuns(rawRuns);
     // Post-sabotage check uses instant swap with no slide/shake animation.
-    renderProgramRuns(runs, 'instant');
+    renderProgramRuns(displayRuns, 'instant');
 
-    const totalChecks = res.visible_results.length + res.hidden_total;
+    const totalChecks = displayRuns.length + res.hidden_total;
     const passedChecks =
-      res.visible_results.filter((r) => r.passed).length + res.hidden_passed;
+      displayRuns.filter((r) => r.passed).length + res.hidden_passed;
 
     if (res.passed_all) {
       activeRound.solved = true;
@@ -738,7 +816,7 @@ async function handleRunTestsClick() {
       updateSummaryBar(totalChecks, totalChecks, 'verified');
       setBanner(
         els.checkFeedback,
-        `VERIFIED CLEAN — ALL ${res.visible_results.length} VISIBLE & ${res.hidden_total} HIDDEN RUN(S) MATCH ORIGINAL.`,
+        `VERIFIED CLEAN — ALL ${displayRuns.length} VISIBLE & ${res.hidden_total} HIDDEN CHECK(S) MATCH ORIGINAL.`,
         'verified'
       );
       triggerVerifiedStamp();
@@ -748,7 +826,7 @@ async function handleRunTestsClick() {
 
     setStatusPill('SABOTAGED');
     updateSummaryBar(passedChecks, totalChecks, 'sabotage');
-    const visibleFailed = res.visible_results.filter((r) => !r.passed).length;
+    const visibleFailed = displayRuns.filter((r) => !r.passed).length;
     if (visibleFailed === 0 && res.hidden_failed > 0) {
       setBanner(
         els.checkFeedback,
@@ -833,6 +911,11 @@ els.breakCodeBtn.addEventListener('click', handleBreakCodeClick);
 els.runTestsBtn.addEventListener('click', handleRunTestsClick);
 
 function init() {
+  const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+  if (els.shortcutHint) {
+    els.shortcutHint.textContent = isMac ? '⌘↵' : 'Ctrl+Enter';
+  }
+
   const initialLang = currentLanguage();
   const sample = DEMO_SAMPLES[initialLang];
   updateSrcLabel(initialLang);

@@ -26,6 +26,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -102,9 +106,9 @@ summary:focus-visible {
 .brand-sub {
   font-family: var(--font-mono);
   font-weight: 500;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.1;
-  letter-spacing: 0.15em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--ink-muted);
 }
@@ -117,7 +121,7 @@ summary:focus-visible {
 .status-pill {
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1;
   letter-spacing: 0.2em;
   text-transform: uppercase;
@@ -158,8 +162,8 @@ summary:focus-visible {
   color: var(--ink);
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 11px;
-  letter-spacing: 0.15em;
+  font-size: 12px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   cursor: pointer;
   border-radius: 2px;
@@ -226,7 +230,7 @@ summary:focus-visible {
 .strip-label {
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--ink-muted);
@@ -248,8 +252,8 @@ summary:focus-visible {
 .inline-field label {
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 10px;
-  letter-spacing: 0.12em;
+  font-size: 12px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--ink-muted);
 }
@@ -261,7 +265,7 @@ summary:focus-visible {
   padding: 3px 8px;
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   cursor: pointer;
@@ -331,7 +335,7 @@ summary:focus-visible {
   color: var(--code-comment);
   font-family: var(--font-mono);
   font-weight: 500;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
   text-align: center;
   cursor: pointer;
@@ -353,8 +357,8 @@ summary:focus-visible {
   color: var(--code-text);
   caret-color: var(--code-keyword);
   font-family: var(--font-mono);
-  font-size: 14px;
-  line-height: 1.65;
+  font-size: 18px;
+  line-height: 1.6;
   outline: none;
   scrollbar-width: thin;
   scrollbar-color: var(--ink-muted) transparent;
@@ -380,8 +384,8 @@ summary:focus-visible {
 .runtime-readout {
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 10px;
-  letter-spacing: 0.12em;
+  font-size: 12px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--ink);
   white-space: nowrap;
@@ -405,21 +409,61 @@ summary:focus-visible {
   padding-top: 20px;
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.2;
-  letter-spacing: 0.15em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--ink-muted);
 }
 
-/* Case Configuration Block */
-.case-panel {
+/* Collapsed Case Settings */
+.case-settings {
   border: 2px solid var(--rule);
   background-color: var(--paper);
+}
+
+.case-settings-summary {
+  padding: 10px 14px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.case-settings-summary::after {
+  content: '+';
+  font-size: 16px;
+  line-height: 1;
+}
+
+.case-settings[open] .case-settings-summary {
+  border-bottom: 2px solid var(--rule);
+}
+
+.case-settings[open] .case-settings-summary::after {
+  content: '−';
+}
+
+.case-panel {
   padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.key-disclosure-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
 }
 
 .case-row {
@@ -437,14 +481,14 @@ summary:focus-visible {
 }
 
 .field-group--seed {
-  flex: 0 0 108px;
+  flex: 0 0 112px;
 }
 
 .field-label {
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: 10px;
-  letter-spacing: 0.14em;
+  font-size: 12px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--ink-muted);
 }
@@ -455,21 +499,21 @@ summary:focus-visible {
   border: 2px solid var(--rule);
   background-color: var(--paper-raised);
   color: var(--ink);
-  padding: 7px 10px;
+  padding: 8px 10px;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.45;
   border-radius: 2px;
 }
 
 .lab-textarea {
   resize: vertical;
-  min-height: 62px;
+  min-height: 68px;
 }
 
 .disclosure-copy {
   margin: 0;
-  font-size: 11.5px;
+  font-size: 14px;
   line-height: 1.45;
   color: var(--ink-muted);
 }
@@ -480,9 +524,9 @@ summary:focus-visible {
   background-color: var(--paper);
   padding: 10px 12px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.45;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: var(--ink);
   text-transform: uppercase;
 }
@@ -506,7 +550,7 @@ summary:focus-visible {
   color: var(--code-text);
   padding: 12px;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 14px;
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
@@ -521,7 +565,7 @@ summary:focus-visible {
   color: var(--sabotage);
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   cursor: pointer;
@@ -552,7 +596,7 @@ summary:focus-visible {
   margin: 0;
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 16px;
+  font-size: 18px;
   letter-spacing: -0.015em;
   color: var(--ink);
 }
@@ -560,8 +604,8 @@ summary:focus-visible {
 .section-meta {
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 10px;
-  letter-spacing: 0.12em;
+  font-size: 12px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--ink-muted);
 }
@@ -623,16 +667,16 @@ summary:focus-visible {
 .run-id {
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.2;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   color: var(--ink);
   text-transform: uppercase;
 }
 
 .run-io {
   font-family: var(--font-sans);
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.25;
   color: var(--ink-muted);
   white-space: nowrap;
@@ -643,11 +687,11 @@ summary:focus-visible {
 .run-actual {
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.2;
   text-align: right;
   color: var(--ink-muted);
-  max-width: 150px;
+  max-width: 180px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -707,8 +751,8 @@ summary:focus-visible {
 .hidden-tally {
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
+  font-size: 12px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-muted);
 }
@@ -735,8 +779,8 @@ summary:focus-visible {
 .summary-label {
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 10px;
-  letter-spacing: 0.14em;
+  font-size: 12px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--ink-muted);
 }
@@ -794,7 +838,7 @@ summary:focus-visible {
   margin: 0;
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 17px;
+  font-size: 18px;
   color: var(--verified);
 }
 
@@ -804,20 +848,20 @@ summary:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: 14px;
 }
 
 .bug-line-tag {
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .bug-diff-code {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 14px;
   background-color: var(--paper-raised);
   border: 2px solid var(--rule);
   padding: 1px 5px;
@@ -825,15 +869,15 @@ summary:focus-visible {
 
 .bug-explanation {
   margin-top: 3px;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ink-muted);
 }
 
 .original-details summary {
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: 11px;
-  letter-spacing: 0.14em;
+  font-size: 12px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   cursor: pointer;
   color: var(--ink);
@@ -846,7 +890,7 @@ summary:focus-visible {
   color: var(--code-text);
   border: 2px solid var(--rule);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
   overflow-x: auto;
 }
@@ -900,8 +944,8 @@ summary:focus-visible {
 .shortcut-hint {
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 10px;
-  letter-spacing: 0.14em;
+  font-size: 12px;
+  letter-spacing: 0.1em;
   color: var(--ink-muted);
 }
 
@@ -1016,6 +1060,10 @@ summary:focus-visible {
     min-height: 360px;
     border-right: 0;
     border-bottom: 2px solid var(--rule);
+  }
+
+  .key-disclosure-row {
+    grid-template-columns: 1fr;
   }
 
   .bottom-bar {

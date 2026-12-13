@@ -102,51 +102,56 @@
               </details>
             </section>
 
-            <section class="case-panel" aria-label="Case parameters">
-              <div class="field-group">
-                <label class="field-label" for="api-key-input">GEMINI API KEY (MEMORY ONLY)</label>
-                <input
-                  id="api-key-input"
-                  class="lab-input"
-                  type="password"
-                  autocomplete="off"
-                  spellcheck="false"
-                  placeholder="OPTIONAL · LEAVE BLANK FOR LOCAL / SAMPLE ENGINE"
-                />
-              </div>
-              <p class="disclosure-copy">
-                With a key, your code and inputs are sent to Google (free-tier data may be used to improve Google's products). C++ mode requires internet and sends code and inputs to Wandbox and Google.
-              </p>
+            <details class="case-settings">
+              <summary class="case-settings-summary">CASE SETTINGS</summary>
+              <div class="case-panel" aria-label="Case parameters">
+                <div class="key-disclosure-row">
+                  <div class="field-group">
+                    <label class="field-label" for="api-key-input">GEMINI API KEY (MEMORY ONLY)</label>
+                    <input
+                      id="api-key-input"
+                      class="lab-input"
+                      type="password"
+                      autocomplete="off"
+                      spellcheck="false"
+                      placeholder="OPTIONAL · LEAVE BLANK FOR LOCAL / SAMPLE ENGINE"
+                    />
+                  </div>
+                  <p class="disclosure-copy">
+                    With a key, your code and inputs are sent to Google (free-tier data may be used to improve Google's products). C++ mode requires internet and sends code and inputs to Wandbox and Google.
+                  </p>
+                </div>
 
-              <div class="case-row">
-                <div class="field-group">
-                  <label class="field-label" for="inputs-input">OPTIONAL STDIN RUNS (SPLIT WITH ---)</label>
-                  <textarea
-                    id="inputs-input"
-                    class="lab-textarea"
-                    rows="3"
-                    spellcheck="false"
-                    placeholder="Blank runs script once without stdin"
-                  ></textarea>
-                </div>
-                <div class="field-group field-group--seed">
-                  <label class="field-label" for="seed-input">SEED</label>
-                  <input
-                    id="seed-input"
-                    class="lab-input"
-                    type="number"
-                    step="1"
-                    placeholder="AUTO"
-                  />
+                <div class="case-row">
+                  <div class="field-group">
+                    <label class="field-label" for="inputs-input">OPTIONAL STDIN RUNS (SPLIT WITH ---)</label>
+                    <textarea
+                      id="inputs-input"
+                      class="lab-textarea"
+                      rows="3"
+                      spellcheck="false"
+                      placeholder="Blank runs script once without stdin"
+                    ></textarea>
+                  </div>
+                  <div class="field-group field-group--seed">
+                    <label class="field-label" for="seed-input">SEED</label>
+                    <input
+                      id="seed-input"
+                      class="lab-input"
+                      type="number"
+                      step="1"
+                      placeholder="AUTO"
+                    />
+                  </div>
                 </div>
               </div>
-            </section>
+            </details>
           </div>
 
           <div class="summary-bar" aria-label="Passing summary">
             <div class="summary-left">
               <span class="summary-label">PASSING</span>
-              <span id="summary-count" class="summary-count" data-tone="pending">0/1</span>
+              <span id="summary-count" class="summary-count" data-tone="pending">—</span>
             </div>
             <div class="summary-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
               <div id="summary-fill" class="summary-fill"></div>
@@ -158,7 +163,7 @@
       <footer class="bottom-bar">
         <div class="run-action-group">
           <button type="button" id="run-tests-btn" class="run-tests-btn" disabled>RUN TESTS</button>
-          <span class="shortcut-hint" aria-label="Keyboard shortcut Command or Control plus Enter">⌘↵</span>
+          <span id="shortcut-hint" class="shortcut-hint">Ctrl+Enter</span>
         </div>
 
         <button type="button" id="break-code-btn" class="break-code-btn" disabled>

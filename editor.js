@@ -149,8 +149,8 @@ export function createCodeEditor(
               color: '#E8E0D0',
               height: '100%',
               fontFamily: "'JetBrains Mono', ui-monospace, monospace",
-              fontSize: '14px',
-              lineHeight: '1.65',
+              fontSize: '18px',
+              lineHeight: '1.6',
             },
             '.cm-scroller': {
               scrollbarWidth: 'thin',
@@ -196,10 +196,10 @@ export function createCodeEditor(
             },
             '.cm-lineNumbers .cm-gutterElement': {
               color: '#7A7163',
-              fontSize: '13px',
+              fontSize: '14px',
               textAlign: 'right',
               padding: '0 20px 0 12px',
-              minWidth: '44px',
+              minWidth: '48px',
             },
             '.cm-activeLine': {
               backgroundColor: 'rgba(232, 224, 208, 0.04)',
