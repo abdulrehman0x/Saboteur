@@ -1,0 +1,6 @@
+{
+  "name": "Saboteur",
+  "description": "Practice finding and fixing planted bugs for coding vivas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
