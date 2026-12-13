@@ -9,101 +9,155 @@
     <meta property="og:description" content="Practice finding and fixing planted bugs for coding vivas." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <main>
-      <h1>Saboteur</h1>
-      <p>Paste a small runnable Python script or C++ program with <code>main()</code>, plant bugs, then fix the broken code.</p>
-
-      <section aria-label="Runtime status">
-        <label for="pyodide-progress">Python runtime:</label>
-        <progress id="pyodide-progress" max="100" value="0"></progress>
-        <span id="runtime-status">Starting worker...</span>
-      </section>
-
-      <hr />
-
-      <section aria-label="Gemini API key">
-        <h2>Gemini Bug Planter (Optional)</h2>
-        <p>
-          <label for="api-key-input">Gemini API key (kept in memory only, never saved or sent in URLs):</label><br />
-          <input id="api-key-input" type="password" autocomplete="off" spellcheck="false" size="48" placeholder="Leave blank for fallback" />
-        </p>
-        <p>
-          Notice: When you enter a key, your code and test inputs are sent to Google's Gemini API (free-tier data may be used by Google to improve its products).
-          C++ mode requires an internet connection and sends your C++ code and inputs to Wandbox (<code>wandbox.org</code>) to compile and run, and to Google when a key is entered.
-        </p>
-      </section>
-
-      <hr />
-
-      <section aria-label="Setup round">
-        <h2>1. Original Code and Optional Inputs</h2>
-        <p>
-          <label for="language-select">Language:</label>
-          <select id="language-select">
-            <option value="python">Python (Pyodide)</option>
-            <option value="javascript">JavaScript (Worker)</option>
-            <option value="cpp">C++ (Wandbox)</option>
-          </select>
-          <button type="button" id="sample-btn">Load Sample</button>
-        </p>
-        <p>
-          <label for="source-input" id="source-label">Python script (functions, classes, or top-level code):</label><br />
-          <textarea id="source-input" rows="14" cols="72" spellcheck="false"></textarea>
-        </p>
-        <p>
-          <label for="inputs-input">Optional stdin test blocks (separate multiple runs with <code>---</code> on its own line; blank runs once):</label><br />
-          <textarea id="inputs-input" rows="8" cols="72" spellcheck="false"></textarea>
-        </p>
-        <p>
-          <label for="difficulty-select">Difficulty:</label>
-          <select id="difficulty-select">
-            <option value="easy">Easy (1 bug)</option>
-            <option value="normal">Normal (2 bugs)</option>
-            <option value="hard">Hard (3 bugs)</option>
-          </select>
-
-          <label for="seed-input">Seed (optional):</label>
-          <input id="seed-input" type="number" step="1" placeholder="random" />
-
-          <button type="button" id="sabotage-btn" disabled>Sabotage</button>
-        </p>
-        <div id="engine-notice" role="status"></div>
-        <div id="sabotage-error" role="alert"></div>
-      </section>
-
-      <hr />
-
-      <section id="workspace-section" aria-label="Debug challenge" hidden>
-        <h2>2. Fix the Sabotaged Code</h2>
-        <p id="round-summary"></p>
-
-        <h3>Visible Run Results</h3>
-        <div id="visible-results"></div>
-        <p id="hidden-summary"></p>
-
-        <p>
-          <label for="broken-code-input">Edit broken code:</label><br />
-          <textarea id="broken-code-input" rows="16" cols="72" spellcheck="false"></textarea>
-        </p>
-        <p>
-          <button type="button" id="check-btn">Check</button>
-        </p>
-
-        <div id="check-feedback" role="status"></div>
-        <pre id="compiler-error-box" role="alert" hidden></pre>
-
-        <div id="solution-reveal" hidden>
-          <h3>Planted Bugs Revealed</h3>
-          <ul id="revealed-bugs-list"></ul>
-          <details>
-            <summary>Show Original Code</summary>
-            <pre id="revealed-original-code"></pre>
-          </details>
+    <div class="app-shell">
+      <header class="top-bar">
+        <div class="brand-lockup">
+          <h1 class="brand-title">SABOTEUR</h1>
+          <span class="brand-sub">v0.1 / COMPREHENSION ENGINE</span>
         </div>
-      </section>
-    </main>
+
+        <div class="status-slot">
+          <span id="status-pill" class="status-pill" data-state="IDLE" aria-live="polite">IDLE</span>
+        </div>
+
+        <div class="top-actions">
+          <button type="button" id="new-session-btn" class="ghost-btn">NEW SESSION</button>
+          <button type="button" id="sample-btn" class="ghost-btn">
+            <span class="cmd-glyph" aria-hidden="true">⌘</span>
+            <span>LOAD SAMPLE</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="main-split">
+        <section class="editor-pane" aria-label="Source code editor">
+          <div class="pane-strip editor-strip">
+            <span id="src-label" class="strip-label">SRC / user_script.py</span>
+            <div class="strip-controls">
+              <div class="inline-field">
+                <label for="language-select">LANG</label>
+                <select id="language-select" class="compact-select">
+                  <option value="python">PYTHON</option>
+                  <option value="javascript">JAVASCRIPT</option>
+                  <option value="cpp">C++</option>
+                </select>
+              </div>
+              <div class="inline-field">
+                <label for="difficulty-select">LEVEL</label>
+                <select id="difficulty-select" class="compact-select">
+                  <option value="easy">EASY (1)</option>
+                  <option value="normal" selected>NORMAL (2)</option>
+                  <option value="hard">HARD (3)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="editor-stage">
+            <div id="editor-host" class="editor-host"></div>
+            <button type="button" id="editor-empty-state" class="editor-empty-state" hidden>
+              // paste runnable code, then hit BREAK MY CODE
+            </button>
+          </div>
+        </section>
+
+        <section class="evidence-pane" aria-label="Evidence log and program runs">
+          <div class="pane-strip evidence-strip">
+            <span class="strip-label">EVIDENCE LOG</span>
+            <span id="runtime-status" class="runtime-readout">PYODIDE · INITIALIZING</span>
+          </div>
+
+          <div class="evidence-scroll">
+            <section class="case-panel" aria-label="Case parameters">
+              <div class="field-group">
+                <label class="field-label" for="api-key-input">GEMINI API KEY (MEMORY ONLY)</label>
+                <input
+                  id="api-key-input"
+                  class="lab-input"
+                  type="password"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="OPTIONAL · LEAVE BLANK FOR LOCAL / SAMPLE ENGINE"
+                />
+              </div>
+              <p class="disclosure-copy">
+                With a key, your code and inputs are sent to Google (free-tier data may be used to improve Google's products). C++ mode requires internet and sends code and inputs to Wandbox and Google.
+              </p>
+
+              <div class="case-row">
+                <div class="field-group">
+                  <label class="field-label" for="inputs-input">OPTIONAL STDIN RUNS (SPLIT WITH ---)</label>
+                  <textarea
+                    id="inputs-input"
+                    class="lab-textarea"
+                    rows="3"
+                    spellcheck="false"
+                    placeholder="Blank runs script once without stdin"
+                  ></textarea>
+                </div>
+                <div class="field-group field-group--seed">
+                  <label class="field-label" for="seed-input">SEED</label>
+                  <input
+                    id="seed-input"
+                    class="lab-input"
+                    type="number"
+                    step="1"
+                    placeholder="AUTO"
+                  />
+                </div>
+              </div>
+            </section>
+
+            <div id="engine-notice" class="notice-bar" role="status" hidden></div>
+            <div id="sabotage-alert" class="notice-bar" data-tone="sabotage" role="alert" hidden></div>
+            <div id="check-feedback" class="notice-bar" role="status" hidden></div>
+            <pre id="compiler-error-box" class="diagnostic-box" role="alert" hidden></pre>
+
+            <section class="runs-section" aria-label="Program runs">
+              <div class="section-header">
+                <h2 class="section-heading">Program Runs</h2>
+                <span id="round-summary" class="section-meta">AWAITING SABOTAGE</span>
+              </div>
+
+              <div id="empty-dossier" class="empty-dossier">
+                PASTE RUNNABLE CODE OR PRESS ⌘ LOAD SAMPLE, THEN CLICK ⚠ BREAK MY CODE.
+              </div>
+
+              <div id="visible-results" class="runs-list"></div>
+              <div id="hidden-summary" class="hidden-tally" hidden></div>
+            </section>
+
+            <section id="solution-reveal" class="reveal-panel" aria-label="Declassified findings" hidden>
+              <h2 class="reveal-title">Declassified Planted Bugs</h2>
+              <ul id="revealed-bugs-list" class="bugs-list"></ul>
+              <details class="original-details">
+                <summary>INSPECT ORIGINAL SOURCE</summary>
+                <pre id="revealed-original-code" class="original-code-pre"></pre>
+              </details>
+            </section>
+          </div>
+        </section>
+      </main>
+
+      <footer class="bottom-bar">
+        <div class="run-action-group">
+          <button type="button" id="run-tests-btn" class="run-tests-btn" disabled>RUN TESTS</button>
+          <span class="shortcut-hint" aria-label="Keyboard shortcut Command or Control plus Enter">⌘↵</span>
+        </div>
+
+        <button type="button" id="break-code-btn" class="break-code-btn" disabled>
+          ⚠ BREAK MY CODE
+        </button>
+      </footer>
+    </div>
 
     <script type="module" src="./app.js"></script>
   </body>
