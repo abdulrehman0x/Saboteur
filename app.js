@@ -87,6 +87,7 @@ const els = {
   editorHost: document.getElementById('editor-host'),
   editorEmptyState: document.getElementById('editor-empty-state'),
   runtimeStatus: document.getElementById('runtime-status'),
+  sessionTimestamp: document.getElementById('session-timestamp'),
   apiKeyInput: document.getElementById('api-key-input'),
   inputsInput: document.getElementById('inputs-input'),
   seedInput: document.getElementById('seed-input'),
@@ -95,12 +96,13 @@ const els = {
   checkFeedback: document.getElementById('check-feedback'),
   compilerErrorBox: document.getElementById('compiler-error-box'),
   roundSummary: document.getElementById('round-summary'),
-  emptyDossier: document.getElementById('empty-dossier'),
   visibleResults: document.getElementById('visible-results'),
   hiddenSummary: document.getElementById('hidden-summary'),
   solutionReveal: document.getElementById('solution-reveal'),
   revealedBugsList: document.getElementById('revealed-bugs-list'),
   revealedOriginalCode: document.getElementById('revealed-original-code'),
+  summaryCount: document.getElementById('summary-count'),
+  summaryFill: document.getElementById('summary-fill'),
   runTestsBtn: document.getElementById('run-tests-btn'),
   breakCodeBtn: document.getElementById('break-code-btn'),
 };
@@ -111,6 +113,8 @@ let activeRound = null;
 let pyodideReadout = 'PYODIDE · STARTING';
 let lastPointerPos = null;
 let codeEditor = null;
+let sessionNumber = 1;
+let animTimers = [];
 
 function currentLanguage() {
   const val = els.languageSelect.value;
@@ -157,10 +161,10 @@ function updateSrcLabel(lang = currentLanguage()) {
 }
 
 function updateButtons() {
-  const langReady = getAdapter().isReady();
-  els.breakCodeBtn.disabled = isOperationInFlight || !langReady;
-  els.runTestsBtn.disabled =
-    isOperationInFlight || !activeRound || !getAdapter(activeRound.language).isReady();
+  const readyLang = activeRound ? activeRound.language : currentLanguage();
+  const langReady = getAdapter(readyLang).isReady();
+  els.breakCodeBtn.disabled = isOperationInFlight || !getAdapter().isReady();
+  els.runTestsBtn.disabled = isOperationInFlight || !langReady;
 }
 
 const pythonAdapter = createPythonAdapter({
@@ -209,83 +213,149 @@ function clearElement(el) {
   }
 }
 
-function formatStdinCell(block) {
-  return block === '' ? '(none)' : block;
+function clearAnimTimers() {
+  for (const id of animTimers) {
+    clearTimeout(id);
+  }
+  animTimers = [];
 }
 
-function renderProgramRuns(runs) {
+function formatClockTime(date = new Date()) {
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const ss = String(date.getSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+function updateTimestampLine() {
+  const numStr = String(sessionNumber).padStart(3, '0');
+  els.sessionTimestamp.textContent = `SESSION ${numStr} · ${formatClockTime()}`;
+}
+
+function normalizeStdinBlocksClient(inputsText) {
+  if (typeof inputsText !== 'string' || !inputsText.trim()) {
+    return [''];
+  }
+  const blocks = inputsText.split(/^---\s*$/m).map((b) => b.replace(/^\r?\n|\r?\n$/g, ''));
+  return blocks.some((b) => b.length > 0) ? blocks : [''];
+}
+
+function compactSingleLine(text, emptyLabel) {
+  const str = String(text ?? '').trim();
+  if (!str) {
+    return emptyLabel;
+  }
+  return str
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function updateSummaryBar(passedCount, totalCount, tone) {
+  els.summaryCount.dataset.tone = tone;
+  els.summaryCount.textContent = `${passedCount}/${totalCount}`;
+  const pct = totalCount > 0 && tone !== 'pending' ? Math.round((passedCount / totalCount) * 100) : 0;
+  els.summaryFill.dataset.tone = tone;
+  els.summaryFill.style.width = `${pct}%`;
+  els.summaryFill.parentElement?.setAttribute('aria-valuenow', String(pct));
+}
+
+function applyRowStatus(row, badge, actualEl, status, actualText) {
+  row.dataset.status = status;
+  if (status === 'pass') {
+    badge.textContent = '✓';
+    actualEl.textContent = compactSingleLine(actualText, '(no output)');
+    actualEl.title = String(actualText ?? '');
+  } else if (status === 'fail') {
+    badge.textContent = '✕';
+    actualEl.textContent = compactSingleLine(actualText, '(no output)');
+    actualEl.title = String(actualText ?? '');
+  } else {
+    badge.textContent = '·';
+    actualEl.textContent = '—';
+    actualEl.title = '';
+  }
+}
+
+function renderProgramRuns(runs, transitionMode = 'instant') {
+  clearAnimTimers();
   clearElement(els.visibleResults);
+
   if (!runs || runs.length === 0) {
-    els.emptyDossier.hidden = false;
     return;
   }
 
-  els.emptyDossier.hidden = true;
   runs.forEach((run, index) => {
-    const card = document.createElement('article');
-    card.className = 'run-card';
-    card.dataset.passed = String(run.passed);
-
-    const head = document.createElement('div');
-    head.className = 'run-card-head';
-
-    const title = document.createElement('span');
-    title.textContent = `PROGRAM RUN #${index + 1}`;
+    const row = document.createElement('div');
+    row.className = 'run-row';
 
     const badge = document.createElement('span');
-    badge.textContent = run.passed ? 'VERIFIED CLEAN' : 'MUTATION DETECTED';
+    badge.className = 'run-badge';
+    badge.setAttribute('aria-hidden', 'true');
 
-    head.appendChild(title);
-    head.appendChild(badge);
-    card.appendChild(head);
+    const center = document.createElement('div');
+    center.className = 'run-center';
 
-    const body = document.createElement('div');
-    body.className = 'run-card-body';
+    const idEl = document.createElement('div');
+    idEl.className = 'run-id';
+    idEl.textContent = `RUN_${String(index + 1).padStart(2, '0')}`;
 
-    const inputWrap = document.createElement('div');
-    inputWrap.className = 'io-block';
-    const inputLabel = document.createElement('span');
-    inputLabel.className = 'io-label';
-    inputLabel.textContent = 'STDIN INPUT';
-    const inputPre = document.createElement('pre');
-    inputPre.className = 'io-pre';
-    inputPre.textContent = formatStdinCell(run.stdin);
-    inputWrap.appendChild(inputLabel);
-    inputWrap.appendChild(inputPre);
-    body.appendChild(inputWrap);
+    const ioEl = document.createElement('div');
+    ioEl.className = 'run-io';
+    const stdinText = compactSingleLine(run.stdin, '(no stdin)');
+    const expectedText =
+      run.status === 'pending' ? 'awaiting run' : compactSingleLine(run.expected, '(no output)');
+    ioEl.textContent = `${stdinText} → ${expectedText}`;
+    ioEl.title = `${run.stdin || '(no stdin)'}\n→\n${run.expected ?? ''}`;
 
-    const ioGrid = document.createElement('div');
-    ioGrid.className = 'run-io-grid';
+    center.appendChild(idEl);
+    center.appendChild(ioEl);
 
-    const expWrap = document.createElement('div');
-    expWrap.className = 'io-block';
-    const expLabel = document.createElement('span');
-    expLabel.className = 'io-label';
-    expLabel.textContent = 'EXPECTED OUTPUT';
-    const expPre = document.createElement('pre');
-    expPre.className = 'io-pre';
-    expPre.textContent = run.expected;
-    expWrap.appendChild(expLabel);
-    expWrap.appendChild(expPre);
+    const actualEl = document.createElement('div');
+    actualEl.className = 'run-actual';
 
-    const actWrap = document.createElement('div');
-    actWrap.className = 'io-block';
-    const actLabel = document.createElement('span');
-    actLabel.className = 'io-label';
-    actLabel.textContent = 'ACTUAL OUTPUT';
-    const actPre = document.createElement('pre');
-    actPre.className = 'io-pre';
-    actPre.textContent = run.actual;
-    actWrap.appendChild(actLabel);
-    actWrap.appendChild(actPre);
+    row.appendChild(badge);
+    row.appendChild(center);
+    row.appendChild(actualEl);
+    els.visibleResults.appendChild(row);
 
-    ioGrid.appendChild(expWrap);
-    ioGrid.appendChild(actWrap);
-    body.appendChild(ioGrid);
+    const targetStatus =
+      run.status === 'pending' ? 'pending' : run.passed ? 'pass' : 'fail';
 
-    card.appendChild(body);
-    els.visibleResults.appendChild(card);
+    if (transitionMode === 'clean-enter') {
+      applyRowStatus(row, badge, actualEl, 'pending', '');
+      const timer = setTimeout(() => {
+        row.classList.add('is-clean-enter');
+        applyRowStatus(row, badge, actualEl, targetStatus, run.actual);
+      }, index * 80);
+      animTimers.push(timer);
+    } else if (transitionMode === 'sabotage') {
+      applyRowStatus(row, badge, actualEl, 'pass', run.expected);
+      const timer = setTimeout(() => {
+        applyRowStatus(row, badge, actualEl, targetStatus, run.actual);
+        if (targetStatus === 'fail') {
+          row.classList.add('is-sabotage-hit');
+        }
+      }, index * 60);
+      animTimers.push(timer);
+    } else {
+      applyRowStatus(row, badge, actualEl, targetStatus, run.actual);
+    }
   });
+}
+
+function renderPendingRunsFromInputs() {
+  const blocks = normalizeStdinBlocksClient(els.inputsInput.value);
+  const pendingRuns = blocks.map((stdin) => ({
+    stdin,
+    expected: '',
+    actual: '',
+    status: 'pending',
+    passed: false,
+  }));
+  renderProgramRuns(pendingRuns, 'pending');
+  updateSummaryBar(0, pendingRuns.length, 'pending');
 }
 
 function renderSabotageFailure(res) {
@@ -381,15 +451,15 @@ function syncEditorEmptyState(text) {
 function resetEvidenceLog() {
   activeRound = null;
   setStatusPill('IDLE');
+  updateTimestampLine();
   setBanner(els.engineNotice, '');
   setBanner(els.sabotageAlert, '');
   clearDiagnostics();
   hideSolution();
-  clearElement(els.visibleResults);
-  els.emptyDossier.hidden = false;
   els.hiddenSummary.textContent = '';
   els.hiddenSummary.hidden = true;
-  els.roundSummary.textContent = 'AWAITING SABOTAGE';
+  els.roundSummary.textContent = 'AWAITING RUN';
+  renderPendingRunsFromInputs();
   updateButtons();
 }
 
@@ -424,8 +494,28 @@ function triggerBreakStamp(event) {
   }, 540);
 }
 
+function triggerVerifiedStamp() {
+  const target = document.querySelector('.evidence-pane') || document.body;
+  const rect = target.getBoundingClientRect();
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height * 0.36;
+
+  const stamp = document.createElement('div');
+  stamp.className = 'verified-stamp';
+  stamp.textContent = 'VERIFIED CLEAN';
+  stamp.style.left = `${x}px`;
+  stamp.style.top = `${y}px`;
+  document.body.appendChild(stamp);
+
+  setTimeout(() => {
+    stamp.classList.add('is-fading');
+    setTimeout(() => stamp.remove(), 170);
+  }, 720);
+}
+
 async function handleBreakCodeClick(event) {
   triggerBreakStamp(event);
+  updateTimestampLine();
 
   setBanner(els.sabotageAlert, '');
   setBanner(els.engineNotice, '');
@@ -466,8 +556,7 @@ async function handleBreakCodeClick(event) {
     if (!res.ok) {
       activeRound = null;
       setStatusPill('IDLE');
-      clearElement(els.visibleResults);
-      els.emptyDossier.hidden = false;
+      renderPendingRunsFromInputs();
       els.hiddenSummary.hidden = true;
       els.roundSummary.textContent = 'SABOTAGE HALTED';
       renderSabotageFailure(res);
@@ -498,7 +587,10 @@ async function handleBreakCodeClick(event) {
       actual: res.mutated_texts[i],
       passed: res.expected_texts[i] === res.mutated_texts[i],
     }));
-    renderProgramRuns(runs);
+    renderProgramRuns(runs, 'sabotage');
+
+    const visPassed = runs.filter((r) => r.passed).length;
+    updateSummaryBar(visPassed, runs.length, 'sabotage');
 
     els.hiddenSummary.textContent =
       res.hidden_inputs.length > 0
@@ -521,13 +613,20 @@ async function handleBreakCodeClick(event) {
 }
 
 async function handleRunTestsClick() {
-  if (!activeRound || isOperationInFlight) {
+  if (isOperationInFlight) {
     return;
   }
+  const activeLang = activeRound ? activeRound.language : currentLanguage();
+  const adapter = getAdapter(activeLang);
+  if (!adapter.isReady()) {
+    return;
+  }
+
+  updateTimestampLine();
   clearDiagnostics();
   setBanner(
     els.checkFeedback,
-    activeRound.language === 'cpp'
+    activeLang === 'cpp'
       ? 'COMPILING AND RUNNING ON WANDBOX...'
       : 'RUNNING PROGRAM CHECKS...'
   );
@@ -536,8 +635,61 @@ async function handleRunTestsClick() {
   updateButtons();
 
   try {
-    const adapter = getAdapter(activeRound.language);
     const candidateSource = codeEditor ? codeEditor.getValue() : '';
+
+    // IDLE baseline run: execute clean code and animate badges from · -> ✓.
+    if (!activeRound) {
+      const blocks = normalizeStdinBlocksClient(els.inputsInput.value);
+      els.roundSummary.textContent = 'RUNNING BASELINE';
+      renderPendingRunsFromInputs();
+
+      const res = await adapter.run({
+        candidateSource,
+        originalSource: candidateSource,
+        visibleInputs: blocks,
+        hiddenInputs: [],
+        compareMode: 'stdout',
+      });
+
+      if (!res.ok) {
+        if (res.error_code === 'compile_error' && res.compiler_error) {
+          setBanner(
+            els.checkFeedback,
+            'COMPILATION HALTED — INSPECT DIAGNOSTICS BELOW.',
+            'sabotage'
+          );
+          els.compilerErrorBox.textContent = res.compiler_error;
+          els.compilerErrorBox.hidden = false;
+        } else {
+          setBanner(
+            els.checkFeedback,
+            `RUNTIME HALTED — ${res.error || 'CHECK HALTED.'}`,
+            'sabotage'
+          );
+        }
+        els.roundSummary.textContent = 'BASELINE HALTED';
+        updateSummaryBar(0, blocks.length, 'sabotage');
+        return;
+      }
+
+      const runs = res.visible_results.map((r) => ({
+        stdin: r.input_block,
+        expected: r.expected,
+        actual: r.actual,
+        passed: r.passed,
+      }));
+      renderProgramRuns(runs, 'clean-enter');
+      els.roundSummary.textContent = 'BASELINE CLEAN';
+      updateSummaryBar(runs.length, runs.length, 'verified');
+      setBanner(
+        els.checkFeedback,
+        `VERIFIED CLEAN — ${runs.length} PROGRAM RUN(S) EXECUTED CLEANLY.`,
+        'verified'
+      );
+      return;
+    }
+
+    // Active sabotage round verification.
     const res = await adapter.run({
       candidateSource,
       originalSource: activeRound.originalSource,
@@ -572,21 +724,30 @@ async function handleRunTestsClick() {
       actual: r.actual,
       passed: r.passed,
     }));
-    renderProgramRuns(runs);
+    // Post-sabotage check uses instant swap with no slide/shake animation.
+    renderProgramRuns(runs, 'instant');
+
+    const totalChecks = res.visible_results.length + res.hidden_total;
+    const passedChecks =
+      res.visible_results.filter((r) => r.passed).length + res.hidden_passed;
 
     if (res.passed_all) {
       activeRound.solved = true;
       setStatusPill('VERIFIED');
+      els.roundSummary.textContent = 'VERIFIED CLEAN';
+      updateSummaryBar(totalChecks, totalChecks, 'verified');
       setBanner(
         els.checkFeedback,
         `VERIFIED CLEAN — ALL ${res.visible_results.length} VISIBLE & ${res.hidden_total} HIDDEN RUN(S) MATCH ORIGINAL.`,
         'verified'
       );
+      triggerVerifiedStamp();
       revealSolution();
       return;
     }
 
     setStatusPill('SABOTAGED');
+    updateSummaryBar(passedChecks, totalChecks, 'sabotage');
     const visibleFailed = res.visible_results.filter((r) => !r.passed).length;
     if (visibleFailed === 0 && res.hidden_failed > 0) {
       setBanner(
@@ -627,6 +788,7 @@ function loadSampleForLanguage() {
 }
 
 function startNewSession() {
+  sessionNumber += 1;
   const lang = currentLanguage();
   updateSrcLabel(lang);
   codeEditor?.setLanguage(lang);
@@ -661,6 +823,11 @@ els.sampleBtn.addEventListener('click', loadSampleForLanguage);
 els.editorEmptyState.addEventListener('click', () => {
   loadSampleForLanguage();
   codeEditor?.focus();
+});
+els.inputsInput.addEventListener('input', () => {
+  if (!activeRound) {
+    renderPendingRunsFromInputs();
+  }
 });
 els.breakCodeBtn.addEventListener('click', handleBreakCodeClick);
 els.runTestsBtn.addEventListener('click', handleRunTestsClick);
