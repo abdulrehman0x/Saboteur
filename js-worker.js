@@ -1,4 +1,7 @@
 // Dedicated Web Worker for running isolated JavaScript scripts with captured console and stdin.
+const MAX_STDOUT_CHARS = 65536;
+const MAX_LOOP_TICKS = 200000;
+
 function formatArg(val) {
   if (typeof val === 'string') {
     return val;
@@ -43,6 +46,13 @@ function encodeVar(val, seen = new WeakSet()) {
   return val;
 }
 
+class ExecutionLimitError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'ExecutionLimitError';
+  }
+}
+
 function runScriptOnce(source, stdinText, varNames) {
   const lines = String(stdinText ?? '').split(/\r?\n/);
   let cursor = 0;
@@ -58,8 +68,30 @@ function runScriptOnce(source, stdinText, varNames) {
   };
 
   let stdout = '';
+  let stdoutTruncated = false;
   const appendOut = (...args) => {
-    stdout += `${args.map(formatArg).join(' ')}\n`;
+    if (stdoutTruncated) {
+      return;
+    }
+    const line = `${args.map(formatArg).join(' ')}\n`;
+    const remaining = MAX_STDOUT_CHARS - stdout.length;
+    if (line.length <= remaining) {
+      stdout += line;
+    } else {
+      if (remaining > 0) {
+        stdout += line.slice(0, remaining);
+      }
+      stdout += '\n... [output truncated]';
+      stdoutTruncated = true;
+    }
+  };
+
+  let loopTicks = 0;
+  const sabTick = () => {
+    loopTicks += 1;
+    if (loopTicks > MAX_LOOP_TICKS) {
+      throw new ExecutionLimitError('Execution step limit exceeded.');
+    }
   };
 
   const sandboxConsole = {
@@ -83,6 +115,7 @@ function runScriptOnce(source, stdinText, varNames) {
       'readline',
       'prompt',
       'STDIN',
+      '__sabTick',
       'fetch',
       'importScripts',
       'postMessage',
@@ -97,6 +130,7 @@ function runScriptOnce(source, stdinText, varNames) {
       input,
       input,
       String(stdinText ?? ''),
+      sabTick,
       undefined,
       undefined,
       undefined,
@@ -115,12 +149,16 @@ function runScriptOnce(source, stdinText, varNames) {
 
     return { status: 'ok', stdout, vars };
   } catch (err) {
-    return {
+    const out = {
       status: 'error',
       error_type: err instanceof Error ? err.name : 'Error',
       message: err instanceof Error ? err.message : String(err),
       stdout,
     };
+    if (err instanceof ExecutionLimitError) {
+      out.limit_hit = true;
+    }
+    return out;
   }
 }
 

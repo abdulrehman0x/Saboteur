@@ -12,24 +12,43 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800;9..144,900&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <div class="app-shell">
+    <div id="app-shell" class="app-shell" inert>
       <header class="top-bar">
         <div class="brand-lockup">
           <h1 class="brand-title">SABOTEUR</h1>
           <span class="brand-sub">v0.1 / COMPREHENSION ENGINE</span>
         </div>
 
-        <div class="status-slot">
+        <div class="top-center">
           <span id="status-pill" class="status-pill" data-state="IDLE" aria-live="polite">IDLE</span>
+          <div class="top-controls" aria-label="Language and difficulty">
+            <div class="inline-field">
+              <label for="language-select">LANG</label>
+              <select id="language-select" class="compact-select">
+                <option value="python">PYTHON</option>
+                <option value="javascript">JAVASCRIPT</option>
+                <option value="cpp">C++</option>
+              </select>
+            </div>
+            <div class="inline-field">
+              <label for="difficulty-select">LEVEL</label>
+              <select id="difficulty-select" class="compact-select">
+                <option value="easy">EASY (1 BUG)</option>
+                <option value="normal" selected>NORMAL (2)</option>
+                <option value="hard">HARD (3)</option>
+              </select>
+            </div>
+          </div>
         </div>
 
         <div class="top-actions">
+          <button type="button" id="copy-link-btn" class="ghost-btn">COPY CASE LINK</button>
           <button type="button" id="new-session-btn" class="ghost-btn">NEW SESSION</button>
           <button type="button" id="sample-btn" class="ghost-btn">
             <span class="cmd-glyph" aria-hidden="true">⌘</span>
@@ -42,24 +61,6 @@
         <section class="editor-pane" aria-label="Source code editor">
           <div class="pane-strip editor-strip">
             <span id="src-label" class="strip-label">SRC / user_script.py</span>
-            <div class="strip-controls">
-              <div class="inline-field">
-                <label for="language-select">LANG</label>
-                <select id="language-select" class="compact-select">
-                  <option value="python">PYTHON</option>
-                  <option value="javascript">JAVASCRIPT</option>
-                  <option value="cpp">C++</option>
-                </select>
-              </div>
-              <div class="inline-field">
-                <label for="difficulty-select">LEVEL</label>
-                <select id="difficulty-select" class="compact-select">
-                  <option value="easy">EASY (1)</option>
-                  <option value="normal" selected>NORMAL (2)</option>
-                  <option value="hard">HARD (3)</option>
-                </select>
-              </div>
-            </div>
           </div>
           <div class="editor-stage">
             <div id="editor-host" class="editor-host"></div>
@@ -72,11 +73,23 @@
         <section class="evidence-pane" aria-label="Evidence log and program runs">
           <div class="pane-strip evidence-strip">
             <span class="strip-label">EVIDENCE LOG</span>
-            <span id="runtime-status" class="runtime-readout">PYODIDE · INITIALIZING</span>
+            <div class="runtime-group">
+              <span id="runtime-status" class="runtime-readout">PYODIDE · INITIALIZING</span>
+              <button type="button" id="pyodide-retry-btn" class="runtime-retry-btn" hidden>
+                RETRY
+              </button>
+            </div>
           </div>
 
           <div class="evidence-scroll">
-            <div id="session-timestamp" class="timestamp-line">SESSION 001 · 00:00:00</div>
+            <div class="evidence-meta-row">
+              <div id="session-timestamp" class="timestamp-line">SESSION 001 · 00:00:00</div>
+              <div class="telemetry-strip" aria-label="Round telemetry">
+                <span class="telemetry-item">BUGS: <strong id="bugs-planted-value">—</strong></span>
+                <span class="telemetry-item">TIME: <strong id="round-timer">00:00</strong></span>
+                <button type="button" id="give-up-btn" class="give-up-link" hidden>GIVE UP</button>
+              </div>
+            </div>
 
             <section class="runs-section" aria-label="Program runs">
               <div class="section-header">
@@ -85,6 +98,9 @@
               </div>
 
               <div id="visible-results" class="runs-list"></div>
+              <div id="evidence-empty-state" class="evidence-empty-state" hidden>
+                AWAITING INPUT
+              </div>
               <div id="hidden-summary" class="hidden-tally" hidden></div>
             </section>
 
@@ -92,9 +108,10 @@
             <div id="sabotage-alert" class="notice-bar" data-tone="sabotage" role="alert" hidden></div>
             <div id="check-feedback" class="notice-bar" role="status" hidden></div>
             <pre id="compiler-error-box" class="diagnostic-box" role="alert" hidden></pre>
+            <div id="hint-box" class="hint-box" role="status" hidden></div>
 
             <section id="solution-reveal" class="reveal-panel" aria-label="Declassified findings" hidden>
-              <h2 class="reveal-title">Declassified Planted Bugs</h2>
+              <h2 id="reveal-title" class="reveal-title">Declassified Planted Bugs</h2>
               <ul id="revealed-bugs-list" class="bugs-list"></ul>
               <details class="original-details">
                 <summary>INSPECT ORIGINAL SOURCE</summary>
@@ -102,8 +119,19 @@
               </details>
             </section>
 
+            <div class="evidence-inputs-block">
+              <label class="field-label" for="inputs-input">TEST INPUTS (OPTIONAL STDIN RUNS · SPLIT WITH ---)</label>
+              <textarea
+                id="inputs-input"
+                class="lab-textarea"
+                rows="3"
+                spellcheck="false"
+                placeholder="Blank runs script once without stdin. Separate multiple stdin runs with --- on its own line."
+              ></textarea>
+            </div>
+
             <details class="case-settings">
-              <summary class="case-settings-summary">CASE SETTINGS</summary>
+              <summary class="case-settings-summary">AI &amp; CASE SETTINGS</summary>
               <div class="case-panel" aria-label="Case parameters">
                 <div class="key-disclosure-row">
                   <div class="field-group">
@@ -114,25 +142,15 @@
                       type="password"
                       autocomplete="off"
                       spellcheck="false"
-                      placeholder="OPTIONAL · LEAVE BLANK FOR LOCAL / SAMPLE ENGINE"
+                      placeholder="OPTIONAL · BLANK USES RULE / SAMPLE ENGINE"
                     />
                   </div>
                   <p class="disclosure-copy">
-                    With a key, your code and inputs are sent to Google (free-tier data may be used to improve Google's products). C++ mode requires internet and sends code and inputs to Wandbox and Google.
+                    With a key, code and inputs are sent to Google (free-tier data may be used to improve Google's products). Python and JavaScript run locally in your browser; C++ mode sends code and inputs to Wandbox (and Google if keyed).
                   </p>
                 </div>
 
                 <div class="case-row">
-                  <div class="field-group">
-                    <label class="field-label" for="inputs-input">OPTIONAL STDIN RUNS (SPLIT WITH ---)</label>
-                    <textarea
-                      id="inputs-input"
-                      class="lab-textarea"
-                      rows="3"
-                      spellcheck="false"
-                      placeholder="Blank runs script once without stdin"
-                    ></textarea>
-                  </div>
                   <div class="field-group field-group--seed">
                     <label class="field-label" for="seed-input">SEED</label>
                     <input
@@ -153,7 +171,15 @@
               <span class="summary-label">PASSING</span>
               <span id="summary-count" class="summary-count" data-tone="pending">—</span>
             </div>
-            <div class="summary-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div
+              id="summary-track"
+              class="summary-track"
+              role="progressbar"
+              aria-label="Passing checks progress"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="0"
+            >
               <div id="summary-fill" class="summary-fill"></div>
             </div>
           </div>
@@ -164,14 +190,151 @@
         <div class="run-action-group">
           <button type="button" id="run-tests-btn" class="run-tests-btn" disabled>RUN TESTS</button>
           <span id="shortcut-hint" class="shortcut-hint">Ctrl+Enter</span>
+          <button type="button" id="hint-btn" class="hint-btn" hidden>HINT</button>
         </div>
 
         <button type="button" id="break-code-btn" class="break-code-btn" disabled>
           ⚠ BREAK MY CODE
         </button>
       </footer>
+      <div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
+      <div id="sr-results-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
     </div>
 
+    <section id="onboarding-gate" class="onboarding-gate" aria-label="Case intake and sign in">
+      <div id="crime-scene-bg" class="crime-scene-bg">
+        <div id="scene-paper-layer" class="scene-layer scene-paper-layer" aria-hidden="true"></div>
+        <div id="scene-lens-layer" class="scene-layer scene-lens-layer" aria-hidden="true"></div>
+        <div id="scene-hit-layer" class="scene-hit-layer" aria-label="Inspectable code lines"></div>
+        <div id="lens-reticle" class="lens-reticle" aria-hidden="true"></div>
+      </div>
+
+      <div class="onboarding-foreground">
+        <div class="onboarding-left">
+          <div class="onboarding-hero">
+            <p class="onboarding-kicker">EVIDENCE FILE // SABOTEUR LAB</p>
+            <h2 class="onboarding-headline">Someone tampered with your code.</h2>
+            <p class="onboarding-sub">Find the sabotaged line.</p>
+            <p id="crime-clue-status" class="crime-clue-status" aria-live="polite">
+              SWEEP MAGNIFIER OVER THE CODE · CLICK OR TAB TO THE SABOTAGED LINE
+            </p>
+          </div>
+        </div>
+
+        <aside class="access-pass" aria-label="Access Pass sign in">
+          <div class="pass-hole" aria-hidden="true"></div>
+
+          <div class="pass-header">
+            <span class="pass-case">CASE NO. SB-1974-09</span>
+            <h3 class="pass-title">ACCESS PASS</h3>
+          </div>
+
+          <div id="auth-session-banner" class="auth-session-banner" hidden>
+            <div class="auth-user-line">
+              SIGNED IN AS <strong id="auth-user-label"></strong>
+            </div>
+            <div class="auth-session-actions">
+              <button type="button" id="auth-continue-btn" class="pass-btn pass-btn--primary">
+                ENTER LAB
+              </button>
+              <button type="button" id="auth-signout-btn" class="pass-link-btn">
+                SIGN OUT
+              </button>
+            </div>
+          </div>
+
+          <div id="auth-controls-panel" class="auth-controls-panel">
+            <button type="button" id="auth-google-btn" class="pass-btn pass-btn--google">
+              <svg class="google-mark" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#14120E"
+                  d="M21.8 12.23c0-.72-.06-1.41-.18-2.08H12v3.94h5.49a4.7 4.7 0 0 1-2.04 3.08v2.56h3.3c1.93-1.78 3.05-4.4 3.05-7.5z"
+                />
+                <path
+                  fill="#14120E"
+                  d="M12 22c2.75 0 5.06-.91 6.75-2.47l-3.3-2.56c-.91.61-2.08.97-3.45.97-2.65 0-4.9-1.79-5.7-4.2H2.89v2.64A10 10 0 0 0 12 22z"
+                />
+                <path
+                  fill="#6B6357"
+                  d="M6.3 13.74A6 6 0 0 1 5.99 12c0-.6.11-1.19.31-1.74V7.62H2.89A10 10 0 0 0 1.99 12c0 1.61.39 3.13 1.09 4.38l3.22-2.64z"
+                />
+                <path
+                  fill="#C1121F"
+                  d="M12 6.06c1.5 0 2.84.52 3.9 1.53l2.92-2.92C17.05 3.02 14.75 2 12 2a10 10 0 0 0-9.11 5.62l3.41 2.64c.8-2.41 3.05-4.2 5.7-4.2z"
+                />
+              </svg>
+              <span>CONTINUE WITH GOOGLE</span>
+            </button>
+
+            <div class="pass-divider"><span>OR EMAIL CREDENTIALS</span></div>
+
+            <div class="pass-mode-tabs" role="tablist" aria-label="Email auth mode">
+              <button
+                type="button"
+                id="tab-signin"
+                role="tab"
+                aria-selected="true"
+                class="pass-tab is-active"
+              >
+                SIGN IN
+              </button>
+              <button
+                type="button"
+                id="tab-signup"
+                role="tab"
+                aria-selected="false"
+                class="pass-tab"
+              >
+                CREATE ACCOUNT
+              </button>
+            </div>
+
+            <form id="auth-email-form" class="pass-form" novalidate>
+              <div class="pass-field">
+                <label class="pass-label" for="auth-email">EMAIL</label>
+                <input
+                  id="auth-email"
+                  class="pass-input"
+                  type="email"
+                  autocomplete="email"
+                  required
+                  placeholder="investigator@example.com"
+                />
+              </div>
+              <div class="pass-field">
+                <label class="pass-label" for="auth-password">PASSWORD</label>
+                <input
+                  id="auth-password"
+                  class="pass-input"
+                  type="password"
+                  autocomplete="current-password"
+                  required
+                  minlength="6"
+                  placeholder="AT LEAST 6 CHARACTERS"
+                />
+              </div>
+              <button type="submit" id="auth-submit-btn" class="pass-btn pass-btn--primary">
+                SIGN IN WITH EMAIL
+              </button>
+            </form>
+
+            <div id="auth-error-box" class="pass-error" role="alert" hidden></div>
+            <div id="auth-offline-note" class="pass-note" hidden></div>
+
+            <button type="button" id="auth-guest-btn" class="pass-btn pass-btn--guest">
+              CONTINUE AS GUEST
+            </button>
+          </div>
+
+          <p class="pass-footer-note">Firebase Auth only · No extra user data stored.</p>
+          <div id="pass-cleared-slot" class="pass-cleared-slot" aria-hidden="true"></div>
+        </aside>
+      </div>
+
+      <div id="scene-stamp-slot" class="scene-stamp-slot" aria-hidden="true"></div>
+    </section>
+
     <script type="module" src="./app.js"></script>
+    <script type="module" src="./onboarding.js"></script>
   </body>
 </html>

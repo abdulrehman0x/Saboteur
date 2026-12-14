@@ -10,7 +10,8 @@ def test_comparison_boundary_mutations():
     src_lt = (
         "a = int(input())\n"
         "b = int(input())\n"
-        "print(a < b)\n"
+        "res = a < b\n"
+        "print(res)\n"
     )
     res_lt = engine.mutate(src_lt, ["1\n1", "1\n2", "2\n1"], difficulty="easy", seed=7)
     assert res_lt["ok"] is True
@@ -39,13 +40,15 @@ def test_boolean_and_or_mutation():
     src = (
         "has_id = input() == 'yes'\n"
         "has_pass = input() == 'yes'\n"
-        "print(has_id and has_pass)\n"
+        "allowed = has_id and has_pass\n"
+        "print(allowed)\n"
     )
     res = engine.mutate(src, ["yes\nno", "no\nyes", "yes\nyes"], difficulty="easy", seed=3)
     assert res["ok"] is True
-    assert res["bugs"][0]["kind"] == "boolean"
-    assert res["bugs"][0]["original"] == "and"
-    assert res["bugs"][0]["mutated"] == "or"
+    assert res["bugs"][0]["kind"] in {"boolean", "equality"}
+    if res["bugs"][0]["kind"] == "boolean":
+        assert res["bugs"][0]["original"] == "and"
+        assert res["bugs"][0]["mutated"] == "or"
 
 
 def test_off_by_one_mutation_and_negative_literal():
@@ -211,7 +214,8 @@ def test_input_mutation_and_fresh_namespace_isolation():
 def test_hidden_inputs_holdback_rule():
     src = (
         "x = int(input())\n"
-        "print(x < 10)\n"
+        "ok = x < 10\n"
+        "print(ok)\n"
     )
     two = engine.mutate(src, ["9", "10"], difficulty="easy", seed=5)
     assert two["ok"] is True
@@ -374,4 +378,207 @@ def test_ai_checker_rejects_wrong_and_malicious_replies():
     assert partial["ok"] is False
     assert partial["error_code"] == "insufficient_ai_bugs"
     assert partial["accepted_count"] == 1
+
+
+def test_smart_quotes_nbsp_bom_and_unicode_minus():
+    src = (
+        "\ufeff"
+        "def discount(price,\u00a0rate):\n"
+        "    if rate < 0 or rate > 1:\n"
+        "        return None\n"
+        "    label = 'don’t touch inside string'\n"
+        "    print(“label”, label)\n"
+        "    return price * (1 \u2212 rate)\n"
+        "print(discount(100, 0.1))\n"
+        "print(discount(50, 1.5))\n"
+        "print(discount(80, 0))\n"
+    )
+    res = engine.mutate(src, difficulty="easy", seed=1)
+    assert res["ok"] is True, res
+    assert "don’t touch inside string" in res["original_source"]
+    ast.parse(res["mutated_source"])
+
+
+def test_mixed_tabs_spaces_and_leading_dedent():
+    src = (
+        "\t  def check(x):\n"
+        "\t  \tif x < 10:\n"
+        "\t  \t    return 1\n"
+        "\t  \treturn 0\n"
+        "\t  print(check(9))\n"
+        "\t  print(check(10))\n"
+    )
+    res = engine.mutate(src, difficulty="easy", seed=1)
+    assert res["ok"] is True, res
+    ast.parse(res["mutated_source"])
+
+
+def test_typing_imports_do_not_leak_and_allowed_stdlib_works():
+    bare_typed = (
+        "from typing import List, Optional\n"
+        "def pick(nums: List[int]) -> Optional[int]:\n"
+        "    return nums[0] if len(nums) > 0 else None\n"
+    )
+    bare_res = engine.mutate(bare_typed, difficulty="easy", seed=1)
+    assert bare_res["ok"] is False
+    assert bare_res["error_code"] == "nothing_to_compare"
+
+    math_src = (
+        "import math\n"
+        "from typing import List\n"
+        "def norm(vals: List[int]):\n"
+        "    total = 0\n"
+        "    for v in vals:\n"
+        "        if v > 0:\n"
+        "            total += v\n"
+        "    return int(math.sqrt(total))\n"
+        "ans = norm([9, -4])\n"
+    )
+    res = engine.mutate(math_src, difficulty="easy", seed=1)
+    assert res["ok"] is True, res
+    assert res["compare_mode"] == "vars"
+    assert list(res["expected_outputs"][0]["vars"].keys()) == ["ans"]
+    assert res["expected_outputs"][0]["vars"]["ans"] == 3
+
+
+def test_input_prompt_without_stdin_reports_eof_needs_stdin():
+    src = (
+        "name = input('Name: ')\n"
+        "n = int(input('Age: '))\n"
+        "if n < 18:\n"
+        "    print('minor', name)\n"
+        "else:\n"
+        "    print('adult', name)\n"
+    )
+    missing = engine.mutate(src, difficulty="easy", seed=1)
+    assert missing["ok"] is False
+    assert missing["error_code"] == "eof_needs_stdin"
+
+    provided = engine.mutate(src, ["Ada\n17", "Ada\n18"], difficulty="easy", seed=1)
+    assert provided["ok"] is True, provided
+
+
+def test_recursion_cap_restored_and_infinite_recursion_caught():
+    import sys
+
+    before_limit = sys.getrecursionlimit()
+    inf_rec = (
+        "def f(n):\n"
+        "    return 1 + f(n + 1)\n"
+        "print(f(0))\n"
+    )
+    run_res = engine.run(inf_rec, [""])
+    assert run_res["ok"] is True
+    assert run_res["outputs"][0]["status"] == "error"
+    assert run_res["outputs"][0]["error_type"] in {"RecursionError", "ExecutionLimitError"}
+    assert sys.getrecursionlimit() == before_limit
+
+
+def test_huge_stdout_is_capped():
+    src = (
+        "for i in range(2000):\n"
+        "    print('X' * 80)\n"
+    )
+    res = engine.run(src, [""])
+    assert res["ok"] is True
+    out = res["outputs"][0]["stdout"]
+    assert out.endswith("... [output truncated]")
+    assert len(out) <= engine.MAX_STDOUT_CHARS + 64
+
+
+def test_equality_arithmetic_and_identity_mutations():
+    eq_src = (
+        "a = input()\n"
+        "b = input()\n"
+        "same = a == b\n"
+        "print(same)\n"
+    )
+    eq_res = engine.mutate(eq_src, ["x\nx", "x\ny"], difficulty="easy", seed=1)
+    assert eq_res["ok"] is True, eq_res
+    assert eq_res["bugs"][0]["kind"] == "equality"
+    assert eq_res["bugs"][0]["original"] == "=="
+    assert eq_res["bugs"][0]["mutated"] == "!="
+
+    arith_src = (
+        "a = int(input())\n"
+        "b = int(input())\n"
+        "total = a + b\n"
+        "diff = a - b\n"
+        "print(total, diff)\n"
+    )
+    arith_res = engine.mutate(arith_src, ["5\n2", "3\n4"], difficulty="normal", seed=1)
+    assert arith_res["ok"] is True, arith_res
+    assert {b["kind"] for b in arith_res["bugs"]} == {"arithmetic"}
+    assert {b["original"] for b in arith_res["bugs"]} == {"+", "-"}
+
+    id_src = (
+        "def unwrap(val):\n"
+        "    if val is None:\n"
+        "        return 'missing'\n"
+        "    if val is not None:\n"
+        "        return str(val)\n"
+        "raw = input()\n"
+        "parsed = None if raw == 'none' else raw\n"
+        "print(unwrap(parsed))\n"
+    )
+    # Use raw text without == so only `is` / `is not` differ cleanly on parsed values
+    id_only_src = (
+        "def unwrap(val):\n"
+        "    if val is None:\n"
+        "        return 'missing'\n"
+        "    return 'present'\n"
+        "ok = unwrap(None)\n"
+        "bad = unwrap('hi')\n"
+        "print(ok, bad)\n"
+    )
+    id_res = engine.mutate(id_only_src, difficulty="easy", seed=1)
+    assert id_res["ok"] is True, id_res
+    assert id_res["bugs"][0]["kind"] == "identity"
+    assert id_res["bugs"][0]["original"] == "is"
+    assert id_res["bugs"][0]["mutated"] == "is not"
+
+    is_not_src = (
+        "def present(val):\n"
+        "    if val is not None:\n"
+        "        return 'yes'\n"
+        "    return 'no'\n"
+        "a = present(None)\n"
+        "b = present('hi')\n"
+        "print(a, b)\n"
+    )
+    is_not_res = engine.mutate(is_not_src, difficulty="easy", seed=1)
+    assert is_not_res["ok"] is True, is_not_res
+    assert is_not_res["bugs"][0]["kind"] == "identity"
+    assert is_not_res["bugs"][0]["original"] == "is not"
+    assert is_not_res["bugs"][0]["mutated"] == "is"
+    assert id_src  # keep unused check quiet
+
+
+def test_never_mutates_print_lines():
+    only_print = (
+        "print(1 < 2)\n"
+        "print(3 + 4)\n"
+        "print(5 == 5)\n"
+        "print(None is None)\n"
+    )
+    res = engine.mutate(only_print, difficulty="easy", seed=1)
+    assert res["ok"] is False
+    assert res["error_code"] == "no_possible_mutation"
+
+    driver_src = (
+        "def discount(price, rate):\n"
+        "    if rate < 0 or rate > 1:\n"
+        "        return None\n"
+        "    return price * (1 - rate)\n"
+        "print(discount(100, 0.1))\n"
+        "print(discount(250, 0.2))\n"
+        "print(discount(50, 1.5))\n"
+        "print(discount(80, 0))\n"
+    )
+    for seed in range(1, 8):
+        dres = engine.mutate(driver_src, difficulty="normal", seed=seed)
+        assert dres["ok"] is True, dres
+        assert all(bug["line"] <= 4 for bug in dres["bugs"]), dres
+
+
 

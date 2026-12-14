@@ -1,5 +1,6 @@
 // Web Worker that loads Pyodide from jsDelivr and executes script-based engine.py in isolation.
 const PYODIDE_BASE = 'https://cdn.jsdelivr.net/pyodide/v0.27.5/full/';
+const INIT_TIMEOUT_MS = 45000;
 
 let pyodide = null;
 
@@ -7,10 +8,25 @@ function reportProgress(percent, message) {
   self.postMessage({ type: 'progress', percent, message });
 }
 
+function withInitTimeout(promise, ms, label) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      setTimeout(() => {
+        reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s.`));
+      }, ms);
+    }),
+  ]);
+}
+
 async function initPyodide() {
   try {
-    reportProgress(10, 'Downloading Pyodide loader...');
-    const { loadPyodide } = await import(/* @vite-ignore */ `${PYODIDE_BASE}pyodide.mjs`);
+    reportProgress(8, 'Downloading Pyodide loader...');
+    const { loadPyodide } = await withInitTimeout(
+      import(/* @vite-ignore */ `${PYODIDE_BASE}pyodide.mjs`),
+      INIT_TIMEOUT_MS,
+      'Pyodide loader download'
+    );
 
     // Wrap fetch during startup so asset downloads update loading progress without altering responses.
     const originalFetch = self.fetch.bind(self);
@@ -19,20 +35,62 @@ async function initPyodide() {
       const url = typeof input === 'string' ? input : input?.url || '';
       const filename = url.split('/').pop()?.split('?')[0] || 'asset';
       fetchedCount += 1;
-      const pct = Math.min(80, 20 + fetchedCount * 12);
-      reportProgress(pct, `Loading ${filename}...`);
-      return originalFetch(input, init);
+      const basePct = Math.min(82, 16 + fetchedCount * 11);
+      reportProgress(basePct, `Downloading ${filename}...`);
+
+      const response = await originalFetch(input, init);
+      if (!response.ok) {
+        return response;
+      }
+
+      const contentLength = Number(response.headers?.get('content-length') || 0);
+      if (contentLength > 250000 && response.body && typeof ReadableStream === 'function') {
+        const reader = response.body.getReader();
+        let received = 0;
+        let lastReportedPct = -1;
+        const stream = new ReadableStream({
+          async pull(controller) {
+            const { done, value } = await reader.read();
+            if (done) {
+              controller.close();
+              return;
+            }
+            received += value.byteLength;
+            const fileFrac = Math.min(1, received / contentLength);
+            const pct = Math.min(86, Math.round(basePct + fileFrac * 10));
+            if (pct !== lastReportedPct) {
+              lastReportedPct = pct;
+              reportProgress(pct, `Downloading ${filename} (${Math.round(fileFrac * 100)}%)...`);
+            }
+            controller.enqueue(value);
+          },
+          cancel(reason) {
+            return reader.cancel(reason);
+          },
+        });
+        return new Response(stream, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        });
+      }
+
+      return response;
     };
 
-    reportProgress(20, 'Initializing Python WebAssembly runtime...');
+    reportProgress(16, 'Initializing Python WebAssembly runtime...');
     try {
-      pyodide = await loadPyodide({ indexURL: PYODIDE_BASE });
+      pyodide = await withInitTimeout(
+        loadPyodide({ indexURL: PYODIDE_BASE }),
+        INIT_TIMEOUT_MS,
+        'Pyodide runtime download'
+      );
     } finally {
       self.fetch = originalFetch;
     }
 
     reportProgress(90, 'Loading engine.py...');
-    const engineRes = await fetch('./engine.py');
+    const engineRes = await withInitTimeout(fetch('./engine.py'), 10000, 'engine.py fetch');
     if (!engineRes.ok) {
       throw new Error(`Failed to fetch engine.py (${engineRes.status})`);
     }

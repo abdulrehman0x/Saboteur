@@ -20,9 +20,78 @@ const CDN_URLS = {
   cpp: `https://esm.sh/@codemirror/lang-cpp@6.0.2?${DEPS_LANG}`,
 };
 
+function cleanPastedCode(rawText, lang) {
+  let text = String(rawText ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\uFEFF\u200B-\u200D\u2060]/g, '')
+    .replace(/\u00A0/g, ' ');
+
+  // Normalize leading indentation tabs to 4 spaces so mixed tabs/spaces don't break Python/formatting.
+  text = text.replace(/^[ \t]+/gm, (indent) => indent.replace(/\t/g, '    '));
+
+  const out = [];
+  let inQuote = null;
+  let escaped = false;
+  let inLineComment = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '\n') {
+      inLineComment = false;
+      escaped = false;
+      inQuote = null;
+      out.push(ch);
+      continue;
+    }
+    if (inLineComment) {
+      out.push(ch);
+      continue;
+    }
+    if (inQuote) {
+      out.push(ch);
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === inQuote) {
+        inQuote = null;
+      }
+      continue;
+    }
+    if (lang === 'python' && ch === '#') {
+      inLineComment = true;
+      out.push(ch);
+      continue;
+    }
+    if ((lang === 'javascript' || lang === 'cpp') && ch === '/' && text[i + 1] === '/') {
+      inLineComment = true;
+      out.push(ch);
+      continue;
+    }
+    if (ch === '\u201C' || ch === '\u201D') {
+      out.push('"');
+      continue;
+    }
+    if (ch === '\u2018' || ch === '\u2019') {
+      out.push("'");
+      continue;
+    }
+    if (ch === '\u2212' || ch === '\u2013') {
+      out.push('-');
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      inQuote = ch;
+    }
+    out.push(ch);
+  }
+
+  return out.join('');
+}
+
 export function createCodeEditor(
   container,
-  { initialValue = '', language = 'python', onRunTests, onChange } = {}
+  { initialValue = '', language = 'python', onRunTests, onBreakCode, onChange } = {}
 ) {
   let currentValue = String(initialValue ?? '');
   let currentLang = language;
@@ -48,10 +117,30 @@ export function createCodeEditor(
       currentValue = ta.value;
       notifyChange();
     });
+    ta.addEventListener('paste', (e) => {
+      const pasted = e.clipboardData?.getData('text/plain');
+      if (typeof pasted !== 'string') {
+        return;
+      }
+      const cleaned = cleanPastedCode(pasted, currentLang);
+      if (cleaned !== pasted) {
+        e.preventDefault();
+        const start = ta.selectionStart ?? ta.value.length;
+        const end = ta.selectionEnd ?? ta.value.length;
+        ta.setRangeText(cleaned, start, end, 'end');
+        currentValue = ta.value;
+        notifyChange();
+      }
+    });
     ta.addEventListener('keydown', (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      if (e.key === 'Escape') {
+        ta.blur();
+      } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         e.preventDefault();
         onRunTests?.();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        onBreakCode?.();
       }
     });
     container.appendChild(ta);
@@ -123,7 +212,7 @@ export function createCodeEditor(
           },
           {
             tag: [tags.comment, tags.lineComment, tags.blockComment],
-            color: '#7A7163',
+            color: '#9B9181',
             fontStyle: 'italic',
           },
           {
@@ -154,7 +243,7 @@ export function createCodeEditor(
             },
             '.cm-scroller': {
               scrollbarWidth: 'thin',
-              scrollbarColor: '#6B6357 transparent',
+              scrollbarColor: '#524B41 transparent',
             },
             '.cm-scroller::-webkit-scrollbar': {
               width: '6px',
@@ -164,7 +253,7 @@ export function createCodeEditor(
               background: 'transparent',
             },
             '.cm-scroller::-webkit-scrollbar-thumb': {
-              background: '#6B6357',
+              background: '#524B41',
               borderRadius: '0',
             },
             '.cm-content': {
@@ -176,7 +265,7 @@ export function createCodeEditor(
             },
             '.cm-gutters': {
               backgroundColor: '#1A1814',
-              color: '#7A7163',
+              color: '#9B9181',
               borderRight: '0',
               userSelect: 'none',
             },
@@ -195,7 +284,7 @@ export function createCodeEditor(
               backgroundColor: '#2D6A4F',
             },
             '.cm-lineNumbers .cm-gutterElement': {
-              color: '#7A7163',
+              color: '#9B9181',
               fontSize: '14px',
               textAlign: 'right',
               padding: '0 20px 0 12px',
@@ -208,8 +297,8 @@ export function createCodeEditor(
               borderLeft: '2px solid #E09F3E',
             },
             '&.cm-focused': {
-              outline: '2px solid #C77B00',
-              outlineOffset: '-2px',
+              outline: '3px solid #C77B00',
+              outlineOffset: '-3px',
             },
             '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
               backgroundColor: 'rgba(224, 159, 62, 0.25)',
@@ -283,12 +372,44 @@ export function createCodeEditor(
               return true;
             },
           },
+          {
+            key: 'Mod-b',
+            run: () => {
+              onBreakCode?.();
+              return true;
+            },
+          },
+          {
+            key: 'Escape',
+            run: (editorView) => {
+              editorView.contentDOM.blur();
+              return true;
+            },
+          },
         ]);
+
+        const pasteSanitizer = EditorView.domEventHandlers({
+          paste(event, editorView) {
+            const pasted = event.clipboardData?.getData('text/plain');
+            if (typeof pasted !== 'string') {
+              return false;
+            }
+            const cleaned = cleanPastedCode(pasted, currentLang);
+            if (cleaned === pasted) {
+              return false;
+            }
+            event.preventDefault();
+            const tr = editorView.state.replaceSelection(cleaned);
+            editorView.dispatch(tr);
+            return true;
+          },
+        });
 
         const state = EditorState.create({
           doc: currentValue,
           extensions: [
             runShortcut,
+            pasteSanitizer,
             verifiedLineField,
             verifiedMarkerGutter,
             lineNumbers(),

@@ -3,6 +3,7 @@ import {
   createCppAdapter,
   CPP_SAMPLE_CODE,
   CPP_SAMPLE_INPUTS,
+  normalizeCppSource,
   parseWandboxResult,
 } from './adapters/cpp-adapter.js';
 
@@ -143,6 +144,21 @@ for (const level of ['easy', 'normal', 'hard']) {
   assert.match(badCheck.compiler_error, /expected ;/);
   // Stopped on first input compile error instead of compiling 3 times!
   assert.equal(stats().callCount, 1);
+}
+
+// 4. normalizeCppSource cleans BOM, NBSP, smart quotes, and Unicode minus outside strings/comments.
+{
+  const dirty =
+    '\ufeffint main() {\u00a0\n' +
+    '    const char* ok = "don’t break";\n' +
+    '    // comment “smart” stays\n' +
+    '    std::cout << “ok” << (5 \u2212 1);\n' +
+    '}';
+  const cleaned = normalizeCppSource(dirty);
+  assert.ok(!cleaned.includes('\ufeff') && !cleaned.includes('\u00a0'));
+  assert.ok(cleaned.includes('don’t break'));
+  assert.ok(cleaned.includes('// comment “smart” stays'));
+  assert.ok(cleaned.includes('std::cout << "ok" << (5 - 1);'));
 }
 
 console.log('All C++ adapter tests passed!');

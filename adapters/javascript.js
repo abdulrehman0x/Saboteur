@@ -7,6 +7,8 @@ const EXECUTION_TIMEOUT_MS = 3000;
 const DIFFICULTY_COUNTS = { easy: 1, normal: 2, hard: 3 };
 const COUNT_TO_DIFFICULTY = { 1: 'easy', 2: 'normal', 3: 'hard' };
 const COMPARISON_FLIPS = { '<': '<=', '<=': '<', '>': '>=', '>=': '>' };
+const EQUALITY_FLIPS = { '===': '!==', '!==': '===', '==': '!=', '!=': '==' };
+const ARITHMETIC_FLIPS = { '+': '-', '-': '+' };
 
 export const JS_SAMPLE_CODE = `function ticketPrice(age, isMember) {
   const base = 20;
@@ -164,10 +166,125 @@ function collectTopLevelVarNames(ast) {
   return Array.from(new Set(names));
 }
 
-function parseAndValidateJs(acorn, source) {
-  if (typeof source !== 'string' || !source.trim()) {
+const JS_SMART_CHAR_MAP = {
+  '\u201c': '"',
+  '\u201d': '"',
+  '\u201e': '"',
+  '\u201f': '"',
+  '\u2018': "'",
+  '\u2019': "'",
+  '\u201a': "'",
+  '\u201b': "'",
+  '\u2212': '-',
+};
+
+function replaceJsSmartCharsOutsideStrings(source) {
+  let out = '';
+  let quote = null;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < source.length) {
+        i += 1;
+        out += source[i];
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '/' && source[i + 1] === '/') {
+      const nl = source.indexOf('\n', i);
+      if (nl === -1) {
+        out += source.slice(i);
+        break;
+      }
+      out += source.slice(i, nl);
+      i = nl - 1;
+      continue;
+    }
+    if (ch === '/' && source[i + 1] === '*') {
+      const close = source.indexOf('*/', i + 2);
+      if (close === -1) {
+        out += source.slice(i);
+        break;
+      }
+      out += source.slice(i, close + 2);
+      i = close + 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      out += ch;
+      continue;
+    }
+    out += JS_SMART_CHAR_MAP[ch] || ch;
+  }
+  return out;
+}
+
+export function normalizeJsSource(source) {
+  if (typeof source !== 'string') {
+    return source;
+  }
+  const cleaned = source
+    .replace(/[\ufeff\u200b-\u200d\u2060]/g, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u00a0\u2007\u202f]/g, ' ');
+  return replaceJsSmartCharsOutsideStrings(cleaned);
+}
+
+function instrumentLoopGuards(ast, source) {
+  const patches = [];
+  walkAst(ast, (node) => {
+    if (node.type === 'WhileStatement' || node.type === 'DoWhileStatement') {
+      if (node.test) {
+        patches.push({
+          start: node.test.start,
+          end: node.test.end,
+          text: `(__sabTick(),(${source.slice(node.test.start, node.test.end)}))`,
+        });
+      }
+    } else if (node.type === 'ForStatement') {
+      if (node.test) {
+        patches.push({
+          start: node.test.start,
+          end: node.test.end,
+          text: `(__sabTick(),(${source.slice(node.test.start, node.test.end)}))`,
+        });
+      } else {
+        const searchStart = node.init ? node.init.end : source.indexOf('(', node.start) + 1;
+        const searchEnd = node.body ? node.body.start : source.length;
+        const cleaned = blankJsComments(source.slice(searchStart, searchEnd));
+        const semiRel = cleaned.indexOf(';');
+        if (semiRel !== -1) {
+          const insertPos = searchStart + semiRel + 1;
+          patches.push({
+            start: insertPos,
+            end: insertPos,
+            text: '(__sabTick(), true)',
+          });
+        }
+      }
+    }
+    return true;
+  });
+  if (patches.length === 0) {
+    return source;
+  }
+  patches.sort((a, b) => b.start - a.start);
+  let out = source;
+  for (const p of patches) {
+    out = out.slice(0, p.start) + p.text + out.slice(p.end);
+  }
+  return out;
+}
+
+function parseAndValidateJs(acorn, rawSource) {
+  if (typeof rawSource !== 'string' || !rawSource.trim()) {
     return {
       ast: null,
+      source: '',
       error: {
         ok: false,
         error_code: 'nothing_to_compare',
@@ -176,6 +293,7 @@ function parseAndValidateJs(acorn, source) {
     };
   }
 
+  const source = normalizeJsSource(rawSource);
   let ast;
   try {
     ast = acorn.parse(source, { ecmaVersion: 'latest', sourceType: 'script', locations: true });
@@ -193,6 +311,7 @@ function parseAndValidateJs(acorn, source) {
       if (hasImportOrExport) {
         return {
           ast: null,
+          source,
           error: {
             ok: false,
             error_code: 'unsupported_import',
@@ -206,6 +325,7 @@ function parseAndValidateJs(acorn, source) {
 
     return {
       ast: null,
+      source,
       error: {
         ok: false,
         error_code: 'syntax_error',
@@ -234,6 +354,7 @@ function parseAndValidateJs(acorn, source) {
   if (blockedImport) {
     return {
       ast: null,
+      source,
       error: {
         ok: false,
         error_code: 'unsupported_import',
@@ -242,7 +363,7 @@ function parseAndValidateJs(acorn, source) {
     };
   }
 
-  return { ast, error: null };
+  return { ast, source, error: null };
 }
 
 function collectMutationSites(ast, source) {
@@ -258,6 +379,15 @@ function collectMutationSites(ast, source) {
   }
 
   walkAst(ast, (node) => {
+    if (
+      node.type === 'CallExpression' &&
+      node.callee?.type === 'MemberExpression' &&
+      node.callee.object?.type === 'Identifier' &&
+      node.callee.object.name === 'console'
+    ) {
+      return false;
+    }
+
     if (node.type === 'BinaryExpression' && node.operator in COMPARISON_FLIPS) {
       const found = findOperatorSpan(source, node.left.end, node.right.start, /<=|>=|<|>/);
       if (found) {
@@ -268,6 +398,44 @@ function collectMutationSites(ast, source) {
           end: found.end,
           original: found.original,
           mutated: COMPARISON_FLIPS[found.original],
+          explanation: '',
+        });
+      }
+      return true;
+    }
+
+    if (node.type === 'BinaryExpression' && node.operator in EQUALITY_FLIPS) {
+      const found = findOperatorSpan(source, node.left.end, node.right.start, /===|!==|==|!=/);
+      if (found) {
+        addSite({
+          kind: 'equality',
+          line: node.left.loc?.end?.line ?? node.loc?.start?.line ?? 1,
+          start: found.start,
+          end: found.end,
+          original: found.original,
+          mutated: EQUALITY_FLIPS[found.original],
+          explanation: '',
+        });
+      }
+      return true;
+    }
+
+    if (node.type === 'BinaryExpression' && node.operator in ARITHMETIC_FLIPS) {
+      const found = findOperatorSpan(source, node.left.end, node.right.start, /[+-]/);
+      if (found) {
+        let mutated = ARITHMETIC_FLIPS[found.original];
+        const prevCh = found.start > 0 ? source[found.start - 1] : '';
+        const nextCh = found.end < source.length ? source[found.end] : '';
+        if (prevCh === '+' || prevCh === '-' || nextCh === '+' || nextCh === '-') {
+          mutated = ` ${mutated} `;
+        }
+        addSite({
+          kind: 'arithmetic',
+          line: node.left.loc?.end?.line ?? node.loc?.start?.line ?? 1,
+          start: found.start,
+          end: found.end,
+          original: found.original,
+          mutated,
           explanation: '',
         });
       }
@@ -558,15 +726,33 @@ export function createJavascriptAdapter({
     return cachedAcorn;
   }
 
-  async function validateBaseline(acorn, source, blocks) {
-    const { ast, error } = parseAndValidateJs(acorn, source);
+  async function validateBaseline(acorn, rawSource, blocks) {
+    const { ast, source, error } = parseAndValidateJs(acorn, rawSource);
     if (error) {
       return { error };
     }
 
     const varNames = collectTopLevelVarNames(ast);
-    const firstRuns = await runBatch(source, blocks, varNames);
-    const secondRuns = await runBatch(source, blocks, varNames);
+    const guardedSource = instrumentLoopGuards(ast, source);
+    const firstRuns = await runBatch(guardedSource, blocks, varNames);
+    const secondRuns = await runBatch(guardedSource, blocks, varNames);
+
+    if (
+      blocks.length === 1 &&
+      blocks[0] === '' &&
+      firstRuns.every(
+        (r) => r.status === 'error' && String(r.message || '').includes('no more stdin lines')
+      )
+    ) {
+      return {
+        error: {
+          ok: false,
+          error_code: 'eof_needs_stdin',
+          error:
+            'Program called input() but no test inputs were provided. Add stdin lines under TEST INPUTS.',
+        },
+      };
+    }
 
     const hasStdoutOrErr = firstRuns.some((r) => r.status === 'error' || r.stdout !== '');
     const compareVars = !hasStdoutOrErr;
@@ -595,7 +781,7 @@ export function createJavascriptAdapter({
       }
     }
 
-    return { ast, varNames, firstRuns, compareVars };
+    return { ast, source, varNames, firstRuns, compareVars };
   }
 
   async function findCombo(
@@ -619,10 +805,14 @@ export function createJavascriptAdapter({
           return null;
         }
         const varNames = collectTopLevelVarNames(ast);
+        const guarded = instrumentLoopGuards(ast, mutatedSource);
         let runs;
         try {
-          runs = await runBatch(mutatedSource, blocks, varNames);
+          runs = await runBatch(guarded, blocks, varNames);
         } catch {
+          return null;
+        }
+        if (runs.some((r) => r.limit_hit)) {
           return null;
         }
         if (visibleIndices.some((i) => !runsEqual(runs[i], firstRuns[i], compareVars))) {
@@ -668,10 +858,14 @@ export function createJavascriptAdapter({
         continue;
       }
       const varNames = collectTopLevelVarNames(singleAst);
+      const guarded = instrumentLoopGuards(singleAst, singleSource);
       let runs;
       try {
-        runs = await runBatch(singleSource, blocks, varNames);
+        runs = await runBatch(guarded, blocks, varNames);
       } catch {
+        continue;
+      }
+      if (runs.some((r) => r.limit_hit)) {
         continue;
       }
       if (runs.some((r, i) => !runsEqual(r, firstRuns[i], compareVars))) {
@@ -853,10 +1047,14 @@ export function createJavascriptAdapter({
         continue;
       }
       const varNames = collectTopLevelVarNames(singleAst);
+      const guarded = instrumentLoopGuards(singleAst, singleSource);
       let runs;
       try {
-        runs = await runBatch(singleSource, blocks, varNames);
+        runs = await runBatch(guarded, blocks, varNames);
       } catch {
+        continue;
+      }
+      if (runs.some((r) => r.limit_hit)) {
         continue;
       }
       if (runs.some((r, i) => !runsEqual(r, firstRuns[i], compareVars))) {
@@ -958,6 +1156,7 @@ export function createJavascriptAdapter({
       return baseline.error;
     }
 
+    const normalizedSource = baseline.source;
     let res = null;
     let notice = 'Planted by JavaScript rule-based engine (no Gemini API key entered).';
 
@@ -965,7 +1164,7 @@ export function createJavascriptAdapter({
       onNotice?.('Asking Gemini (gemini-3.5-flash-lite) for JavaScript bugs...');
       const aiReply = await aiFetcher({
         apiKey,
-        source,
+        source: normalizedSource,
         inputsText: typeof inputsText === 'string' ? inputsText : blocks.join('\n---\n'),
         difficulty: level,
         language: 'javascript',
@@ -974,7 +1173,7 @@ export function createJavascriptAdapter({
       if (aiReply.ok) {
         const aiRes = await mutateWithAi({
           acorn,
-          source,
+          source: normalizedSource,
           blocks,
           baseline,
           candidates: aiReply.candidates,
@@ -995,7 +1194,7 @@ export function createJavascriptAdapter({
     if (!res) {
       res = await mutateWithRules({
         acorn,
-        source,
+        source: normalizedSource,
         blocks,
         baseline,
         difficulty: level,
@@ -1008,18 +1207,23 @@ export function createJavascriptAdapter({
 
   async function run({ candidateSource, originalSource, visibleInputs, hiddenInputs, compareMode }) {
     const acorn = await getAcorn();
-    const { ast: candAst, error: parseErr } = parseAndValidateJs(acorn, candidateSource);
+    const { ast: candAst, source: cleanCand, error: parseErr } = parseAndValidateJs(
+      acorn,
+      candidateSource
+    );
     if (parseErr) {
       return parseErr;
     }
 
     const allBlocks = [...visibleInputs, ...hiddenInputs];
     const candVarNames = collectTopLevelVarNames(candAst);
-    const { ast: origAst } = parseAndValidateJs(acorn, originalSource);
+    const guardedCand = instrumentLoopGuards(candAst, cleanCand);
+    const { ast: origAst, source: cleanOrig } = parseAndValidateJs(acorn, originalSource);
     const origVarNames = origAst ? collectTopLevelVarNames(origAst) : [];
+    const guardedOrig = origAst ? instrumentLoopGuards(origAst, cleanOrig) : cleanOrig;
 
-    const candOuts = await runBatch(candidateSource, allBlocks, candVarNames);
-    const origOuts = await runBatch(originalSource, allBlocks, origVarNames);
+    const candOuts = await runBatch(guardedCand, allBlocks, candVarNames);
+    const origOuts = await runBatch(guardedOrig, allBlocks, origVarNames);
     const compareVars = compareMode === 'vars';
 
     const visibleResults = visibleInputs.map((block, i) => ({

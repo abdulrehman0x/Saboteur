@@ -9,13 +9,18 @@ import math
 import random
 import re
 import sys
+import textwrap
 import types
 from dataclasses import dataclass
 
 DIFFICULTY_COUNTS = {"easy": 1, "normal": 2, "hard": 3}
 COUNT_TO_DIFFICULTY = {1: "easy", 2: "normal", 3: "hard"}
 COMPARISON_FLIPS = {"<": "<=", "<=": "<", ">": ">=", ">=": ">"}
+EQUALITY_FLIPS = {"==": "!=", "!=": "=="}
+ARITHMETIC_FLIPS = {"+": "-", "-": "+"}
 MAX_TRACE_STEPS = 200_000
+MAX_STDOUT_CHARS = 65_536
+SAFE_RECURSION_LIMIT = 300
 
 # Pure-Python stdlib modules safe for isolated script execution (including random/time so
 # non-deterministic scripts are caught by the double-run check rather than import filtering).
@@ -130,19 +135,55 @@ def _collect_sites(tree: ast.Module, source_bytes: bytes) -> list[MutationSite]:
             sites.append(MutationSite(kind, line, start, end, orig, mut))
 
     def visit(node: ast.AST) -> None:
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "print"
+        ):
+            return
+
         if isinstance(node, ast.Compare):
             operands = [node.left, *node.comparators]
             for i, op in enumerate(node.ops):
+                prev_node = operands[i]
+                next_node = operands[i + 1]
+                gap_start = _to_byte_index(starts, prev_node.end_lineno, prev_node.end_col_offset)
+                gap_end = _to_byte_index(starts, next_node.lineno, next_node.col_offset)
                 if isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)):
-                    prev_node = operands[i]
-                    next_node = operands[i + 1]
-                    gap_start = _to_byte_index(starts, prev_node.end_lineno, prev_node.end_col_offset)
-                    gap_end = _to_byte_index(starts, next_node.lineno, next_node.col_offset)
                     found = _find_operator_span(source_bytes, gap_start, gap_end, rb"<=|>=|<|>")
                     if found:
                         s, e, orig = found
                         mut = COMPARISON_FLIPS[orig]
                         add_site("comparison", prev_node.end_lineno, s, e, orig, mut)
+                elif isinstance(op, (ast.Eq, ast.NotEq)):
+                    found = _find_operator_span(source_bytes, gap_start, gap_end, rb"==|!=")
+                    if found:
+                        s, e, orig = found
+                        mut = EQUALITY_FLIPS[orig]
+                        add_site("equality", prev_node.end_lineno, s, e, orig, mut)
+                elif isinstance(op, ast.Is):
+                    found = _find_operator_span(source_bytes, gap_start, gap_end, rb"\bis\b")
+                    if found:
+                        s, e, orig = found
+                        add_site("identity", prev_node.end_lineno, s, e, orig, "is not")
+                elif isinstance(op, ast.IsNot):
+                    found = _find_operator_span(source_bytes, gap_start, gap_end, rb"\bis\s+not\b")
+                    if found:
+                        s, e, orig = found
+                        add_site("identity", prev_node.end_lineno, s, e, orig, "is")
+
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub)):
+            gap_start = _to_byte_index(starts, node.left.end_lineno, node.left.end_col_offset)
+            gap_end = _to_byte_index(starts, node.right.lineno, node.right.col_offset)
+            found = _find_operator_span(source_bytes, gap_start, gap_end, rb"[+-]")
+            if found:
+                s, e, orig = found
+                mut = ARITHMETIC_FLIPS[orig]
+                if (s > 0 and source_bytes[s - 1 : s] in (b"+", b"-")) or (
+                    e < len(source_bytes) and source_bytes[e : e + 1] in (b"+", b"-")
+                ):
+                    mut = f" {mut} "
+                add_site("arithmetic", node.left.end_lineno, s, e, orig, mut)
 
         elif isinstance(node, ast.BoolOp) and isinstance(node.op, (ast.And, ast.Or)):
             target = b"and" if isinstance(node.op, ast.And) else b"or"
@@ -199,24 +240,140 @@ def _apply_edits(source_bytes: bytes, edits: list[MutationSite]) -> str:
     return buf.decode("utf-8")
 
 
-def _parse_and_validate_script(source: str) -> tuple[ast.Module | None, dict | None]:
-    """Parse runnable Python script and reject unsupported imports."""
+_SMART_CHAR_MAP = {
+    "\u201c": '"',
+    "\u201d": '"',
+    "\u201e": '"',
+    "\u201f": '"',
+    "\u2018": "'",
+    "\u2019": "'",
+    "\u201a": "'",
+    "\u201b": "'",
+    "\u2212": "-",
+}
+
+
+def _replace_smart_chars_outside_strings(source: str) -> str:
+    """Normalize smart quotes and Unicode minus outside existing straight-quoted strings/comments."""
+    out: list[str] = []
+    i = 0
+    n = len(source)
+    quote: str | None = None
+
+    while i < n:
+        ch = source[i]
+        if quote is not None:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                i += 1
+                out.append(source[i])
+            elif len(quote) == 3 and source[i : i + 3] == quote:
+                out.append(source[i + 1 : i + 3])
+                i += 2
+                quote = None
+            elif len(quote) == 1 and ch == quote:
+                quote = None
+            i += 1
+            continue
+
+        if ch == "#":
+            end = source.find("\n", i)
+            if end == -1:
+                out.append(source[i:])
+                break
+            out.append(source[i:end])
+            i = end
+            continue
+
+        if source[i : i + 3] in ("'''", '"""'):
+            quote = source[i : i + 3]
+            out.append(quote)
+            i += 3
+            continue
+
+        if ch in ("'", '"'):
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+
+        out.append(_SMART_CHAR_MAP.get(ch, ch))
+        i += 1
+
+    return "".join(out)
+
+
+def _expand_leading_tabs(source: str, tabsize: int = 4) -> str:
+    """Expand tabs only in leading whitespace so string literals stay untouched."""
+    out_lines: list[str] = []
+    for line in source.splitlines(keepends=True):
+        stripped = line.lstrip(" \t\u00a0\u2007\u202f")
+        indent = line[: len(line) - len(stripped)]
+        if "\t" in indent or "\u00a0" in indent or "\u2007" in indent or "\u202f" in indent:
+            indent = (
+                indent.replace("\u00a0", " ")
+                .replace("\u2007", " ")
+                .replace("\u202f", " ")
+                .expandtabs(tabsize)
+            )
+        out_lines.append(indent + stripped)
+    return "".join(out_lines)
+
+
+def _normalize_source(source: str) -> str:
+    """Clean common copy/paste artifacts (BOM, zero-width chars, NBSP, smart quotes, mixed tabs)."""
+    if not isinstance(source, str):
+        return source
+    cleaned = (
+        source.replace("\ufeff", "")
+        .replace("\u200b", "")
+        .replace("\u200c", "")
+        .replace("\u200d", "")
+        .replace("\u2060", "")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .replace("\u00a0", " ")
+        .replace("\u2007", " ")
+        .replace("\u202f", " ")
+    )
+    cleaned = _replace_smart_chars_outside_strings(cleaned)
+    cleaned = _expand_leading_tabs(cleaned, 4)
+
+    try:
+        ast.parse(cleaned)
+        return cleaned
+    except IndentationError as exc:
+        if "unexpected indent" in str(exc).lower():
+            dedented = textwrap.dedent(cleaned)
+            try:
+                ast.parse(dedented)
+                return dedented
+            except SyntaxError:
+                return cleaned
+    except SyntaxError:
+        pass
+    return cleaned
+
+
+def _parse_and_validate_script(source: str) -> tuple[ast.Module | None, dict | None, str]:
+    """Normalize, parse runnable Python script, and reject unsupported imports."""
     if not isinstance(source, str) or not source.strip():
         return None, {
             "ok": False,
             "error_code": "nothing_to_compare",
             "error": "Nothing to compare: script is empty.",
-        }
+        }, ""
 
+    normalized = _normalize_source(source)
     try:
-        tree = ast.parse(source)
+        tree = ast.parse(normalized)
     except SyntaxError as exc:
         line_info = f" on line {exc.lineno}" if exc.lineno else ""
         return None, {
             "ok": False,
             "error_code": "syntax_error",
             "error": f"Syntax error{line_info}: {exc.msg}.",
-        }
+        }, normalized
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -227,23 +384,23 @@ def _parse_and_validate_script(source: str) -> tuple[ast.Module | None, dict | N
                         "ok": False,
                         "error_code": "unsupported_import",
                         "error": f"Unsupported import '{alias.name}' on line {node.lineno}.",
-                    }
+                    }, normalized
         elif isinstance(node, ast.ImportFrom):
             if node.level > 0 or not node.module:
                 return None, {
                     "ok": False,
                     "error_code": "unsupported_import",
                     "error": f"Unsupported relative import on line {node.lineno}.",
-                }
+                }, normalized
             root = node.module.split(".")[0]
             if root not in ALLOWED_MODULES:
                 return None, {
                     "ok": False,
                     "error_code": "unsupported_import",
                     "error": f"Unsupported import '{node.module}' on line {node.lineno}.",
-                }
+                }, normalized
 
-    return tree, None
+    return tree, None, normalized
 
 
 def _normalize_inputs(inputs: str | list[str] | None) -> list[str]:
@@ -289,7 +446,7 @@ def _make_safe_builtins() -> dict:
 
 
 def _extract_top_level_vars(namespace: dict) -> dict:
-    """Collect comparable top-level data variables, ignoring functions, classes, and modules."""
+    """Collect comparable top-level data variables, ignoring functions, classes, modules, and typing forms."""
     ignored_types = (types.FunctionType, types.BuiltinFunctionType, type, types.ModuleType)
     vars_out = {}
     for name, value in namespace.items():
@@ -297,17 +454,50 @@ def _extract_top_level_vars(namespace: dict) -> dict:
             continue
         if isinstance(value, ignored_types):
             continue
+        if getattr(type(value), "__module__", "") == "typing" or hasattr(value, "__origin__"):
+            continue
         vars_out[name] = value
     return vars_out
 
 
+class _CappedStdout(io.TextIOBase):
+    """Buffer stdout up to MAX_STDOUT_CHARS so huge print loops never exhaust browser memory."""
+
+    def __init__(self, limit: int = MAX_STDOUT_CHARS) -> None:
+        self._limit = limit
+        self._chunks: list[str] = []
+        self._count = 0
+        self._truncated = False
+
+    def write(self, s: str) -> int:
+        if not isinstance(s, str):
+            s = str(s)
+        n = len(s)
+        if not self._truncated:
+            remaining = self._limit - self._count
+            if n <= remaining:
+                self._chunks.append(s)
+                self._count += n
+            else:
+                if remaining > 0:
+                    self._chunks.append(s[:remaining])
+                    self._count += remaining
+                self._chunks.append("\n... [output truncated]")
+                self._truncated = True
+        return n
+
+    def getvalue(self) -> str:
+        return "".join(self._chunks)
+
+
 def _execute_once(compiled_code, stdin_text: str) -> dict:
-    """Run compiled script in a fresh namespace with fresh stdin/stdout and a step cap."""
+    """Run compiled script in a fresh namespace with fresh stdin/stdout and a step/recursion cap."""
     namespace = {"__name__": "__main__", "__builtins__": _make_safe_builtins()}
     stdin_buf = io.StringIO(stdin_text)
-    stdout_buf = io.StringIO()
+    stdout_buf = _CappedStdout()
     old_stdin, old_stdout = sys.stdin, sys.stdout
     old_trace = sys.gettrace()
+    old_rec_limit = sys.getrecursionlimit()
     steps = 0
 
     def tracer(frame, event, _arg):
@@ -323,6 +513,8 @@ def _execute_once(compiled_code, stdin_text: str) -> dict:
 
     sys.stdin = stdin_buf
     sys.stdout = stdout_buf
+    if old_rec_limit > SAFE_RECURSION_LIMIT:
+        sys.setrecursionlimit(SAFE_RECURSION_LIMIT)
     sys.settrace(tracer)
     try:
         exec(compiled_code, namespace)
@@ -362,6 +554,8 @@ def _execute_once(compiled_code, stdin_text: str) -> dict:
         }
     finally:
         sys.settrace(old_trace)
+        if sys.getrecursionlimit() != old_rec_limit:
+            sys.setrecursionlimit(old_rec_limit)
         sys.stdin = old_stdin
         sys.stdout = old_stdout
 
@@ -485,7 +679,7 @@ def _find_combo(
     def backtrack(start_idx: int) -> tuple[list[MutationSite], str, list[dict]] | None:
         if len(chosen) == target_count:
             mutated_source = _apply_edits(source_bytes, chosen)
-            _, val_err = _parse_and_validate_script(mutated_source)
+            _, val_err, _ = _parse_and_validate_script(mutated_source)
             if val_err:
                 return None
             runs, err = _evaluate_source(mutated_source, blocks)
@@ -513,12 +707,12 @@ def _find_combo(
 
 def run(source: str, inputs: str | list[str] | None = None) -> dict:
     """Validate and run a Python script once per stdin block (or once with empty stdin)."""
-    _, err = _parse_and_validate_script(source)
+    _, err, normalized = _parse_and_validate_script(source)
     if err:
         return err
 
     blocks = _normalize_inputs(inputs)
-    results, err = _evaluate_source(source, blocks)
+    results, err = _evaluate_source(normalized, blocks)
     if err:
         return err
 
@@ -527,6 +721,20 @@ def run(source: str, inputs: str | list[str] | None = None) -> dict:
         "inputs": blocks,
         "outputs": results,
     }
+
+
+def _check_eof_without_stdin(blocks: list[str], runs: list[dict]) -> dict | None:
+    if (
+        blocks == [""]
+        and runs
+        and all(r.get("status") == "error" and r.get("error_type") == "EOFError" for r in runs)
+    ):
+        return {
+            "ok": False,
+            "error_code": "eof_needs_stdin",
+            "error": "Program called input() but no test inputs were provided. Add stdin lines under TEST INPUTS.",
+        }
+    return None
 
 
 def mutate(
@@ -544,19 +752,23 @@ def mutate(
             "error": f"Unknown difficulty {difficulty!r}: choose easy, normal, or hard.",
         }
 
-    tree, err = _parse_and_validate_script(source)
+    tree, err, normalized_source = _parse_and_validate_script(source)
     if err:
         return err
 
     blocks = _normalize_inputs(inputs)
 
     # Run the original twice in fresh namespaces to ensure deterministic behavior.
-    first_runs, err = _evaluate_source(source, blocks)
+    first_runs, err = _evaluate_source(normalized_source, blocks)
     if err:
         return err
-    second_runs, err = _evaluate_source(source, blocks)
+    second_runs, err = _evaluate_source(normalized_source, blocks)
     if err:
         return err
+
+    eof_err = _check_eof_without_stdin(blocks, first_runs)
+    if eof_err:
+        return eof_err
 
     has_stdout_or_err = any(r["status"] == "error" or r["stdout"] != "" for r in first_runs)
     compare_vars = not has_stdout_or_err
@@ -582,7 +794,8 @@ def mutate(
                 ),
             }
 
-    source_bytes = source.encode("utf-8")
+    source = normalized_source
+    source_bytes = normalized_source.encode("utf-8")
     candidates = _collect_sites(tree, source_bytes)
     if not candidates:
         return {
@@ -711,10 +924,11 @@ def mutate_with_ai_candidates(
             "error": f"Unknown difficulty {difficulty!r}: choose easy, normal, or hard.",
         }
 
-    tree, err = _parse_and_validate_script(source)
+    tree, err, normalized_source = _parse_and_validate_script(source)
     if err or tree is None:
         return err
 
+    source = normalized_source
     blocks = _normalize_inputs(inputs)
 
     first_runs, err = _evaluate_source(source, blocks)
@@ -723,6 +937,10 @@ def mutate_with_ai_candidates(
     second_runs, err = _evaluate_source(source, blocks)
     if err or second_runs is None:
         return err
+
+    eof_err = _check_eof_without_stdin(blocks, first_runs)
+    if eof_err:
+        return eof_err
 
     has_stdout_or_err = any(r["status"] == "error" or r["stdout"] != "" for r in first_runs)
     compare_vars = not has_stdout_or_err
@@ -803,7 +1021,7 @@ def mutate_with_ai_candidates(
             explanation=explanation.strip(),
         )
         single_source = _apply_edits(source_bytes, [site])
-        _, parse_err = _parse_and_validate_script(single_source)
+        _, parse_err, _ = _parse_and_validate_script(single_source)
         if parse_err:
             continue
 

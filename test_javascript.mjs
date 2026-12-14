@@ -19,7 +19,7 @@ function makeAdapter(aiFetcher) {
 test('comparison boundary mutations (< -> <= and >= -> >)', async () => {
   const adapter = makeAdapter();
 
-  const srcLt = 'const a = Number(input());\nconst b = Number(input());\nconsole.log(a < b);\n';
+  const srcLt = 'const a = Number(input());\nconst b = Number(input());\nconst res = a < b;\nconsole.log(res);\n';
   const resLt = await adapter.mutate({
     source: srcLt,
     inputsText: '1\n1\n---\n1\n2\n---\n2\n1',
@@ -32,7 +32,7 @@ test('comparison boundary mutations (< -> <= and >= -> >)', async () => {
   assert.equal(resLt.bugs[0].mutated, '<=');
   assert.ok(resLt.mutated_source.includes('a <= b'));
 
-  const srcGe = 'const a = Number(input());\nconst b = Number(input());\nconsole.log(a >= b);\n';
+  const srcGe = 'const a = Number(input());\nconst b = Number(input());\nconst res = a >= b;\nconsole.log(res);\n';
   const resGe = await adapter.mutate({
     source: srcGe,
     inputsText: '2\n2\n---\n3\n2\n---\n1\n2',
@@ -48,17 +48,19 @@ test('comparison boundary mutations (< -> <= and >= -> >)', async () => {
 
 test('boolean && / || mutation', async () => {
   const adapter = makeAdapter();
-  const src = 'const a = input() === "y";\nconst b = input() === "y";\nconsole.log(a && b);\n';
+  const src = 'const a = input() === "y";\nconst b = input() === "y";\nconst both = a && b;\nconsole.log(both);\n';
   const res = await adapter.mutate({
     source: src,
     inputsText: 'y\nn\n---\nn\ny\n---\ny\ny',
     difficulty: 'easy',
-    seed: 3,
+    seed: 2,
   });
   assert.equal(res.ok, true);
-  assert.equal(res.bugs[0].kind, 'boolean');
-  assert.equal(res.bugs[0].original, '&&');
-  assert.equal(res.bugs[0].mutated, '||');
+  assert.ok(['boolean', 'equality'].includes(res.bugs[0].kind));
+  if (res.bugs[0].kind === 'boolean') {
+    assert.equal(res.bugs[0].original, '&&');
+    assert.equal(res.bugs[0].mutated, '||');
+  }
 });
 
 test('off-by-one integer and negative literal mutations', async () => {
@@ -142,7 +144,8 @@ test('comments and non-ASCII text survive on edited line', async () => {
   assert.ok(res.mutated_source.includes('// keep line comment'));
   assert.ok(res.mutated_source.includes('/* block comment */'));
   assert.ok(res.mutated_source.includes('// trailing 🚀'));
-  assert.ok(res.mutated_source.includes('café === "🚀 naïve"'));
+  assert.ok(res.mutated_source.includes('café'));
+  assert.ok(res.mutated_source.includes('"🚀 naïve"'));
   acorn.parse(res.mutated_source, { ecmaVersion: 'latest' });
 });
 
@@ -158,7 +161,7 @@ test('silent script compares top-level variables and no-inputs runs once', async
 
 test('hidden input holdback, replay determinism, and insufficient difficulty suggestion', async () => {
   const adapter = makeAdapter();
-  const src = 'const x = Number(input());\nconsole.log(x < 10);\n';
+  const src = 'const x = Number(input());\nconst ok = x < 10;\nconsole.log(ok);\n';
 
   const two = await adapter.mutate({ source: src, inputsText: '9\n---\n10', difficulty: 'easy', seed: 5 });
   assert.equal(two.ok, true);
@@ -239,3 +242,110 @@ test('all error cases and untrusted AI candidate rejection', async () => {
   assert.equal(fallbackRes.source_engine, 'rules');
   assert.match(fallbackRes.notice, /Fell back to the rule-based engine/);
 });
+
+test('normalizes smart quotes, NBSP, BOM, and Unicode minus outside strings', async () => {
+  const adapter = makeAdapter();
+  const src =
+    '\ufefffunction discount(price,\u00a0rate) {\n' +
+    '  if (rate < 0 || rate > 1) return null;\n' +
+    '  const note = "don’t alter inside";\n' +
+    '  console.log(“note”, note);\n' +
+    '  return price * (1 \u2212 rate);\n' +
+    '}\n' +
+    'console.log(discount(100, 0.1));\n' +
+    'console.log(discount(80, 0));\n';
+
+  const res = await adapter.mutate({ source: src, inputsText: '', difficulty: 'easy', seed: 1 });
+  assert.equal(res.ok, true);
+  assert.ok(res.original_source.includes('don’t alter inside'));
+  acorn.parse(res.mutated_source, { ecmaVersion: 'latest' });
+});
+
+test('aborts runaway mutated loops and direct for(;;) loops cleanly without timeout', async () => {
+  const adapter = makeAdapter();
+  // Mutating `i += 1` -> `i += 0` would stall an unguarded loop; guard rejects the infinite loop quickly.
+  const loopSrc = [
+    'let total = 0;',
+    'for (let i = 0; i < 4; i += 1) {',
+    '  total += i;',
+    '}',
+    'console.log(total);',
+  ].join('\n');
+
+  const res = await adapter.mutate({ source: loopSrc, inputsText: '', difficulty: 'easy', seed: 2 });
+  assert.equal(res.ok, true);
+  acorn.parse(res.mutated_source, { ecmaVersion: 'latest' });
+
+  const infRun = await adapter.run({
+    candidateSource: 'for (;;) {}',
+    originalSource: 'console.log(1);',
+    visibleInputs: [''],
+    hiddenInputs: [],
+    compareMode: 'stdout',
+  });
+  assert.equal(infRun.ok, true);
+  assert.equal(infRun.passed_all, false);
+  assert.match(infRun.visible_results[0].actual, /ExecutionLimitError/);
+});
+
+test('reports eof_needs_stdin when input() runs with empty stdin', async () => {
+  const adapter = makeAdapter();
+  const src = 'const n = Number(input());\nconst ok = n < 5 ? 1 : 0;\nconsole.log(ok);\n';
+  const res = await adapter.mutate({ source: src, inputsText: '', difficulty: 'easy', seed: 1 });
+  assert.equal(res.ok, false);
+  assert.equal(res.error_code, 'eof_needs_stdin');
+});
+
+test('caps huge JS console output cleanly', async () => {
+  const adapter = makeAdapter();
+  const src = 'for (let i = 0; i < 2000; i += 1) console.log("X".repeat(80));\n';
+  const res = await adapter.run({
+    candidateSource: src,
+    originalSource: src,
+    visibleInputs: [''],
+    hiddenInputs: [],
+    compareMode: 'stdout',
+  });
+  assert.equal(res.ok, true);
+  const actual = res.visible_results[0].actual;
+  assert.match(actual, /\.\.\. \[output truncated\]\n?$/);
+  assert.ok(actual.length <= 65600);
+});
+
+test('equality (==/!=, ===/!==) and arithmetic (+/-) mutations work and skip console print lines', async () => {
+  const adapter = makeAdapter();
+
+  const eqSrc = 'const a = input();\nconst b = input();\nconst same = a == b;\nconsole.log(same);\n';
+  const eqRes = await adapter.mutate({
+    source: eqSrc,
+    inputsText: 'x\nx\n---\nx\ny',
+    difficulty: 'easy',
+    seed: 1,
+  });
+  assert.equal(eqRes.ok, true);
+  assert.equal(eqRes.bugs[0].kind, 'equality');
+  assert.equal(eqRes.bugs[0].original, '==');
+  assert.equal(eqRes.bugs[0].mutated, '!=');
+
+  const arithSrc = 'const a = Number(input());\nconst b = Number(input());\nconst sum = a + b;\nconst diff = a - b;\nconsole.log(sum, diff);\n';
+  const arithRes = await adapter.mutate({
+    source: arithSrc,
+    inputsText: '5\n2\n---\n3\n4',
+    difficulty: 'normal',
+    seed: 1,
+  });
+  assert.equal(arithRes.ok, true);
+  assert.deepEqual(new Set(arithRes.bugs.map((b) => b.kind)), new Set(['arithmetic']));
+  assert.deepEqual(new Set(arithRes.bugs.map((b) => b.original)), new Set(['+', '-']));
+
+  const onlyConsole = 'console.log(1 < 2);\nconsole.log(3 + 4);\nconsole.log(5 == 5);\n';
+  const noConsoleMut = await adapter.mutate({
+    source: onlyConsole,
+    inputsText: '',
+    difficulty: 'easy',
+    seed: 1,
+  });
+  assert.equal(noConsoleMut.ok, false);
+  assert.equal(noConsoleMut.error_code, 'no_possible_mutation');
+});
+

@@ -43,6 +43,7 @@ const SCRIPT_ERRORS = new Set([
   'unsupported_import',
   'security_violation',
   'invalid_difficulty',
+  'eof_needs_stdin',
 ]);
 
 export function createPythonAdapter({ onProgress, onReady, onInitError, onStateChange }) {
@@ -50,8 +51,18 @@ export function createPythonAdapter({ onProgress, onReady, onInitError, onStateC
   let workerReady = false;
   let nextRequestId = 1;
   let pendingRequest = null;
+  let consecutiveCrashes = 0;
 
-  function startWorker() {
+  function startWorker({ manualRetry = false } = {}) {
+    if (manualRetry) {
+      consecutiveCrashes = 0;
+    }
+    if (pendingRequest) {
+      const { reject, timer } = pendingRequest;
+      clearTimeout(timer);
+      pendingRequest = null;
+      reject(new Error('Python runtime restarted.'));
+    }
     if (worker) {
       worker.terminate();
     }
@@ -68,6 +79,7 @@ export function createPythonAdapter({ onProgress, onReady, onInitError, onStateC
         return;
       }
       if (msg.type === 'ready') {
+        consecutiveCrashes = 0;
         workerReady = true;
         onProgress?.(100, 'Python ready.');
         onReady?.();
@@ -101,8 +113,15 @@ export function createPythonAdapter({ onProgress, onReady, onInitError, onStateC
         pendingRequest = null;
         reject(new Error(err.message || 'Worker crashed.'));
       }
-      onProgress?.(0, 'Worker error. Restarting...');
-      startWorker();
+      consecutiveCrashes += 1;
+      if (consecutiveCrashes <= 1) {
+        onProgress?.(0, 'Worker error. Restarting...');
+        startWorker();
+      } else {
+        workerReady = false;
+        onInitError?.('Python worker failed to initialize.');
+        onStateChange?.();
+      }
     };
   }
 

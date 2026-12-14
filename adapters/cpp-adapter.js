@@ -111,6 +111,70 @@ export function normalizeStdinBlocks(inputsText) {
   return blocks.some((b) => b.length > 0) ? blocks : [''];
 }
 
+export function normalizeCppSource(source) {
+  if (typeof source !== 'string') {
+    return source;
+  }
+  const clean = source
+    .replace(/[\ufeff\u200b-\u200d\u2060]/g, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u00a0\u2007\u202f]/g, ' ');
+
+  const out = [];
+  let i = 0;
+  while (i < clean.length) {
+    const ch = clean[i];
+    if (ch === '/' && clean[i + 1] === '/') {
+      const end = clean.indexOf('\n', i);
+      if (end === -1) {
+        out.push(clean.slice(i));
+        break;
+      }
+      out.push(clean.slice(i, end));
+      i = end;
+      continue;
+    }
+    if (ch === '/' && clean[i + 1] === '*') {
+      const end = clean.indexOf('*/', i + 2);
+      if (end === -1) {
+        out.push(clean.slice(i));
+        break;
+      }
+      out.push(clean.slice(i, end + 2));
+      i = end + 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      out.push(ch);
+      i += 1;
+      while (i < clean.length) {
+        const inner = clean[i];
+        out.push(inner);
+        i += 1;
+        if (inner === '\\' && i < clean.length) {
+          out.push(clean[i]);
+          i += 1;
+        } else if (inner === quote) {
+          break;
+        }
+      }
+      continue;
+    }
+    if (ch === '\u201c' || ch === '\u201d' || ch === '\u201e' || ch === '\u201f') {
+      out.push('"');
+    } else if (ch === '\u2018' || ch === '\u2019' || ch === '\u201a' || ch === '\u201b') {
+      out.push("'");
+    } else if (ch === '\u2212') {
+      out.push('-');
+    } else {
+      out.push(ch);
+    }
+    i += 1;
+  }
+  return out.join('');
+}
+
 export function applyLineEdits(source, edits) {
   const lines = source.split('\n');
   for (const edit of edits) {
@@ -436,6 +500,7 @@ export function createCppAdapter({ fetchImpl = fetch } = {}) {
       };
     }
 
+    source = normalizeCppSource(source);
     if (!source || !source.trim()) {
       return buildPreparedFallback({
         difficulty: level,
@@ -552,7 +617,9 @@ export function createCppAdapter({ fetchImpl = fetch } = {}) {
   }
 
   async function run({ candidateSource, originalSource, visibleInputs, hiddenInputs }) {
-    if (!/\bmain\s*\(/.test(candidateSource || '')) {
+    candidateSource = normalizeCppSource(candidateSource || '');
+    originalSource = normalizeCppSource(originalSource || '');
+    if (!/\bmain\s*\(/.test(candidateSource)) {
       return {
         ok: false,
         error_code: 'no_main',

@@ -27,8 +27,10 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install JS test dependencies and run node --test
+      - name: Install JS dependencies, run tests, lint, and build
         run: |
           npm install --no-package-lock
           node --test test_javascript.mjs
           node test_cpp_adapter.mjs
+          npm run lint
+          npm run build
