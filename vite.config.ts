@@ -12,9 +12,9 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
           for (const staticFile of ['worker.js', 'js-worker.js', 'engine.py', 'firebase-applet-config.json']) {
-            const srcFile = path.resolve(__dirname, staticFile);
+            const srcFile = path.resolve(import.meta.dirname, staticFile);
             if (fs.existsSync(distDir) && fs.existsSync(srcFile)) {
               fs.copyFileSync(srcFile, path.resolve(distDir, staticFile));
             }
@@ -24,7 +24,7 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

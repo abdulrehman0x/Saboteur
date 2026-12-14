@@ -4,6 +4,10 @@ import { fetchGeminiBugCandidates } from '../gemini.js';
 const WANDBOX_URL = 'https://wandbox.org/api/compile.json';
 const WANDBOX_TIMEOUT_MS = 15000;
 const DIFFICULTY_COUNTS = { easy: 1, normal: 2, hard: 3 };
+const COUNT_TO_DIFFICULTY = { 1: 'easy', 2: 'normal', 3: 'hard' };
+const COMPARISON_FLIPS = { '<': '<=', '<=': '<', '>': '>=', '>=': '>' };
+const EQUALITY_FLIPS = { '==': '!=', '!=': '==' };
+const ARITHMETIC_FLIPS = { '+': '-', '-': '+' };
 
 export const CPP_SAMPLE_CODE = `#include <iostream>
 #include <string>
@@ -175,7 +179,19 @@ export function normalizeCppSource(source) {
   return out.join('');
 }
 
+export function applyTextEdits(source, edits) {
+  let out = source;
+  const sorted = [...edits].sort((a, b) => b.start - a.start);
+  for (const edit of sorted) {
+    out = out.slice(0, edit.start) + edit.mutated + out.slice(edit.end);
+  }
+  return out;
+}
+
 export function applyLineEdits(source, edits) {
+  if (edits.every((e) => typeof e.start === 'number' && typeof e.end === 'number')) {
+    return applyTextEdits(source, edits);
+  }
   const lines = source.split('\n');
   for (const edit of edits) {
     const idx = edit.line - 1;
@@ -192,6 +208,386 @@ export function applyLineEdits(source, edits) {
       lines[idx].slice(pos + edit.original.length);
   }
   return lines.join('\n');
+}
+
+function isIdentStart(ch) {
+  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_';
+}
+
+function isIdentPart(ch) {
+  return isIdentStart(ch) || (ch >= '0' && ch <= '9');
+}
+
+function skipCppQuoted(source, startIdx, quote) {
+  let i = startIdx + 1;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === '\\') {
+      i += 2;
+      continue;
+    }
+    if (ch === quote) {
+      return i + 1;
+    }
+    i += 1;
+  }
+  return source.length;
+}
+
+export function collectCppMutationSites(source) {
+  const sites = [];
+  const seen = new Set();
+
+  function addSite(site) {
+    const key = `${site.start}:${site.end}:${site.mutated}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      sites.push(site);
+    }
+  }
+
+  let i = 0;
+  let line = 1;
+  let atLineStart = true;
+  let prevToken = '';
+  let prevTokenType = ''; // 'ident' | 'num' | 'close' | 'op' | 'kw' | 'char'
+
+  function countNewlines(from, to) {
+    for (let k = from; k < to; k++) {
+      if (source[k] === '\n') {
+        line += 1;
+      }
+    }
+  }
+
+  while (i < source.length) {
+    const ch = source[i];
+
+    if (ch === '\n') {
+      line += 1;
+      i += 1;
+      atLineStart = true;
+      continue;
+    }
+    if (ch === ' ' || ch === '\t' || ch === '\r') {
+      i += 1;
+      continue;
+    }
+
+    // Preprocessor lines (#include, #define, etc.) — skip whole directive including line continuations.
+    if (atLineStart && ch === '#') {
+      while (i < source.length) {
+        if (source[i] === '\n') {
+          if (source[i - 1] !== '\\') {
+            break;
+          }
+          line += 1;
+        }
+        i += 1;
+      }
+      prevToken = '';
+      prevTokenType = '';
+      continue;
+    }
+    atLineStart = false;
+
+    // Line comments
+    if (ch === '/' && source[i + 1] === '/') {
+      const nl = source.indexOf('\n', i + 2);
+      if (nl === -1) {
+        break;
+      }
+      i = nl;
+      continue;
+    }
+
+    // Block comments
+    if (ch === '/' && source[i + 1] === '*') {
+      const close = source.indexOf('*/', i + 2);
+      const next = close === -1 ? source.length : close + 2;
+      countNewlines(i, next);
+      i = next;
+      continue;
+    }
+
+    // C++ raw string literals R"delim(...)delim"
+    if (ch === 'R' && source[i + 1] === '"') {
+      const paren = source.indexOf('(', i + 2);
+      if (paren !== -1) {
+        const delim = source.slice(i + 2, paren);
+        const endMarker = `)${delim}"`;
+        const endIdx = source.indexOf(endMarker, paren + 1);
+        const next = endIdx === -1 ? source.length : endIdx + endMarker.length;
+        countNewlines(i, next);
+        i = next;
+        prevToken = '"';
+        prevTokenType = 'char';
+        continue;
+      }
+    }
+
+    // String / char literals
+    if (ch === '"' || ch === "'") {
+      const next = skipCppQuoted(source, i, ch);
+      countNewlines(i, next);
+      i = next;
+      prevToken = ch;
+      prevTokenType = 'char';
+      continue;
+    }
+
+    // Identifiers and print-statement exclusion (std::cout, std::cerr, cout, cerr, printf, fprintf, puts)
+    if (isIdentStart(ch)) {
+      let j = i + 1;
+      while (j < source.length && isIdentPart(source[j])) {
+        j += 1;
+      }
+      const ident = source.slice(i, j);
+      const lookahead = source.slice(j, j + 16);
+      const isStdStream =
+        ident === 'std' && /^\s*::\s*(?:cout|cerr|clog)\b/.test(lookahead);
+      const isDirectPrintCall =
+        (ident === 'printf' || ident === 'fprintf' || ident === 'puts') &&
+        /^\s*\(/.test(lookahead);
+      const isDirectCout =
+        (ident === 'cout' || ident === 'cerr') &&
+        prevToken !== '::' &&
+        /^\s*<</.test(lookahead);
+
+      if (isStdStream || isDirectPrintCall || isDirectCout) {
+        // Skip to terminating ';' while keeping line counts accurate and respecting strings/comments.
+        let k = j;
+        while (k < source.length) {
+          const c = source[k];
+          if (c === '\n') {
+            line += 1;
+            k += 1;
+          } else if (c === '"' || c === "'") {
+            const next = skipCppQuoted(source, k, c);
+            countNewlines(k, next);
+            k = next;
+          } else if (c === '/' && source[k + 1] === '/') {
+            const nl = source.indexOf('\n', k + 2);
+            k = nl === -1 ? source.length : nl;
+          } else if (c === '/' && source[k + 1] === '*') {
+            const close = source.indexOf('*/', k + 2);
+            const next = close === -1 ? source.length : close + 2;
+            countNewlines(k, next);
+            k = next;
+          } else if (c === ';') {
+            k += 1;
+            break;
+          } else {
+            k += 1;
+          }
+        }
+        i = k;
+        prevToken = ';';
+        prevTokenType = 'op';
+        continue;
+      }
+
+      if (ident === 'true' || ident === 'false') {
+        prevTokenType = 'num';
+      } else if (ident === 'return' || ident === 'case' || ident === 'throw') {
+        prevTokenType = 'kw';
+      } else {
+        prevTokenType = 'ident';
+      }
+      prevToken = ident;
+      i = j;
+      continue;
+    }
+
+    // Negative integer literal (-123) in unary position (e.g. `return -1;` or `= -5`)
+    if (
+      ch === '-' &&
+      source[i + 1] >= '0' &&
+      source[i + 1] <= '9' &&
+      prevTokenType !== 'ident' &&
+      prevTokenType !== 'num' &&
+      prevTokenType !== 'close' &&
+      prevTokenType !== 'char'
+    ) {
+      let j = i + 1;
+      while (j < source.length && source[j] >= '0' && source[j] <= '9') {
+        j += 1;
+      }
+      const nextCh = source[j] || '';
+      const isPlainInt = nextCh !== '.' && !isIdentStart(nextCh);
+      if (isPlainInt) {
+        const orig = source.slice(i, j);
+        const val = Number.parseInt(orig, 10);
+        if (Number.isSafeInteger(val)) {
+          for (const delta of [-1, 1]) {
+            addSite({
+              kind: 'off_by_one',
+              line,
+              start: i,
+              end: j,
+              original: orig,
+              mutated: String(val + delta),
+            });
+          }
+        }
+        i = j;
+        prevToken = orig;
+        prevTokenType = 'num';
+        continue;
+      }
+    }
+
+    // Positive integer literal
+    if (ch >= '0' && ch <= '9') {
+      let j = i + 1;
+      while (j < source.length && isIdentPart(source[j])) {
+        j += 1;
+      }
+      const raw = source.slice(i, j);
+      const isPlainDecimal =
+        /^\d+$/.test(raw) && source[i - 1] !== '.' && source[j] !== '.';
+      if (isPlainDecimal) {
+        const val = Number.parseInt(raw, 10);
+        if (Number.isSafeInteger(val)) {
+          for (const delta of [-1, 1]) {
+            addSite({
+              kind: 'off_by_one',
+              line,
+              start: i,
+              end: j,
+              original: raw,
+              mutated: String(val + delta),
+            });
+          }
+        }
+      }
+      i = j;
+      prevToken = raw;
+      prevTokenType = 'num';
+      continue;
+    }
+
+    // Skip shift/compound/arrow/inc/scope tokens cleanly
+    const three = source.slice(i, i + 3);
+    if (three === '<<=' || three === '>>=' || three === '<=>') {
+      i += 3;
+      prevToken = three;
+      prevTokenType = 'op';
+      continue;
+    }
+    const two = source.slice(i, i + 2);
+    if (two === '<<' || two === '>>' || two === '->' || two === '++' || two === '--' || two === '+=' || two === '-=' || two === '*=' || two === '/=' || two === '::') {
+      i += 2;
+      prevToken = two;
+      prevTokenType = 'op';
+      continue;
+    }
+
+    if (two === '&&' || two === '||') {
+      addSite({
+        kind: 'boolean',
+        line,
+        start: i,
+        end: i + 2,
+        original: two,
+        mutated: two === '&&' ? '||' : '&&',
+      });
+      i += 2;
+      prevToken = two;
+      prevTokenType = 'op';
+      continue;
+    }
+
+    if (two in EQUALITY_FLIPS) {
+      addSite({
+        kind: 'equality',
+        line,
+        start: i,
+        end: i + 2,
+        original: two,
+        mutated: EQUALITY_FLIPS[two],
+      });
+      i += 2;
+      prevToken = two;
+      prevTokenType = 'op';
+      continue;
+    }
+
+    if (two in COMPARISON_FLIPS) {
+      addSite({
+        kind: 'comparison',
+        line,
+        start: i,
+        end: i + 2,
+        original: two,
+        mutated: COMPARISON_FLIPS[two],
+      });
+      i += 2;
+      prevToken = two;
+      prevTokenType = 'op';
+      continue;
+    }
+
+    if (ch in COMPARISON_FLIPS) {
+      const skipTemplateAngle =
+        prevToken === 'template' ||
+        prevToken === 'vector' ||
+        prevToken === 'map' ||
+        prevToken === 'set' ||
+        prevToken === 'pair' ||
+        /_cast$/.test(prevToken);
+      if (!skipTemplateAngle) {
+        addSite({
+          kind: 'comparison',
+          line,
+          start: i,
+          end: i + 1,
+          original: ch,
+          mutated: COMPARISON_FLIPS[ch],
+        });
+      }
+      i += 1;
+      prevToken = ch;
+      prevTokenType = 'op';
+      continue;
+    }
+
+    if (ch in ARITHMETIC_FLIPS) {
+      const isBinary =
+        prevTokenType === 'ident' || prevTokenType === 'num' || prevTokenType === 'close';
+      if (isBinary) {
+        let mutated = ARITHMETIC_FLIPS[ch];
+        const prevCh = source[i - 1] || '';
+        const nextCh = source[i + 1] || '';
+        if (prevCh === '+' || prevCh === '-' || nextCh === '+' || nextCh === '-') {
+          mutated = ` ${mutated} `;
+        }
+        addSite({
+          kind: 'arithmetic',
+          line,
+          start: i,
+          end: i + 1,
+          original: ch,
+          mutated,
+        });
+      }
+      i += 1;
+      prevToken = ch;
+      prevTokenType = 'op';
+      continue;
+    }
+
+    if (ch === ')' || ch === ']') {
+      prevToken = ch;
+      prevTokenType = 'close';
+    } else {
+      prevToken = ch;
+      prevTokenType = 'op';
+    }
+    i += 1;
+  }
+
+  return sites;
 }
 
 export function parseWandboxResult(raw) {
@@ -490,6 +886,167 @@ export function createCppAdapter({ fetchImpl = fetch } = {}) {
     };
   }
 
+  async function evaluateRuleCombo(source, linesOrder, byLine, targetCount, blocks, origOutcomes, visibleIndices) {
+    const chosen = [];
+
+    async function backtrack(startIdx) {
+      if (chosen.length === targetCount) {
+        const combo = await evaluateCombo(source, chosen, blocks, origOutcomes, visibleIndices);
+        if (combo) {
+          return { chosen: [...chosen], ...combo };
+        }
+        return null;
+      }
+
+      const remaining = targetCount - chosen.length;
+      for (let idx = startIdx; idx <= linesOrder.length - remaining; idx++) {
+        const line = linesOrder[idx];
+        for (const site of byLine.get(line)) {
+          chosen.push(site);
+          const found = await backtrack(idx + 1);
+          if (found) {
+            return found;
+          }
+          chosen.pop();
+        }
+      }
+      return null;
+    }
+
+    return backtrack(0);
+  }
+
+  async function mutateWithRules({ source, blocks, origOutcomes, difficulty, seed }) {
+    const candidates = collectCppMutationSites(source);
+    if (candidates.length === 0) {
+      return {
+        ok: false,
+        error_code: 'no_possible_mutation',
+        error: 'No possible mutation sites found in this C++ program.',
+      };
+    }
+
+    const effective = [];
+    for (const site of candidates) {
+      const mutatedCode = applyTextEdits(source, [site]);
+      let changed = false;
+      for (let i = 0; i < blocks.length; i++) {
+        const outcome = await compileAndRunOne(mutatedCode, blocks[i]);
+        if (outcome.status === 'compile_error') {
+          changed = false;
+          break;
+        }
+        if (!outcomesEqual(outcome, origOutcomes[i])) {
+          changed = true;
+          break;
+        }
+      }
+      if (changed) {
+        effective.push(site);
+      }
+    }
+
+    if (effective.length === 0) {
+      return {
+        ok: false,
+        error_code: 'no_possible_mutation',
+        error: "No possible C++ mutation changed the program's output.",
+      };
+    }
+
+    const rng = seededRng(seed);
+    const byLine = new Map();
+    for (const site of effective) {
+      if (!byLine.has(site.line)) {
+        byLine.set(site.line, []);
+      }
+      byLine.get(site.line).push(site);
+    }
+    for (const group of byLine.values()) {
+      for (let i = group.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [group[i], group[j]] = [group[j], group[i]];
+      }
+    }
+
+    const linesOrder = Array.from(byLine.keys());
+    for (let i = linesOrder.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [linesOrder[i], linesOrder[j]] = [linesOrder[j], linesOrder[i]];
+    }
+
+    const targetCount = DIFFICULTY_COUNTS[difficulty];
+    const splits = pickSplits(blocks.length, seed);
+
+    if (linesOrder.length >= targetCount) {
+      for (const split of splits) {
+        const found = await evaluateRuleCombo(
+          source,
+          linesOrder,
+          byLine,
+          targetCount,
+          blocks,
+          origOutcomes,
+          split.visible
+        );
+        if (found) {
+          const sortedBugs = [...found.chosen].sort((a, b) => a.line - b.line || a.start - b.start);
+          return {
+            ok: true,
+            source_engine: 'rules',
+            difficulty,
+            bug_count: sortedBugs.length,
+            seed,
+            compare_mode: 'stdout',
+            original_source: source,
+            mutated_source: found.mutatedCode,
+            bugs: sortedBugs.map((b) => ({
+              line: b.line,
+              kind: b.kind,
+              original: b.original,
+              mutated: b.mutated,
+            })),
+            visible_inputs: split.visible.map((i) => blocks[i]),
+            hidden_inputs: split.hidden.map((i) => blocks[i]),
+            expected_texts: split.visible.map((i) => formatCppOutcome(origOutcomes[i])),
+            mutated_texts: found.visibleOutcomes.map(formatCppOutcome),
+            notice: 'Planted by C++ rule-based engine and compiled on Wandbox.',
+          };
+        }
+      }
+    }
+
+    for (let fallback = Math.min(targetCount - 1, linesOrder.length); fallback >= 1; fallback--) {
+      for (const split of splits) {
+        const found = await evaluateRuleCombo(
+          source,
+          linesOrder,
+          byLine,
+          fallback,
+          blocks,
+          origOutcomes,
+          split.visible
+        );
+        if (found) {
+          const suggested = COUNT_TO_DIFFICULTY[fallback];
+          return {
+            ok: false,
+            error_code: 'insufficient_mutations',
+            suggested_difficulty: suggested,
+            available_bugs: fallback,
+            error: `Too few distinct mutation places for ${difficulty} (${targetCount} bugs). Try ${suggested} (${fallback} bug${fallback > 1 ? 's' : ''}).`,
+          };
+        }
+      }
+    }
+
+    return {
+      ok: false,
+      error_code: 'no_possible_mutation',
+      error: 'No possible C++ mutation changed a visible run.',
+    };
+  }
+
   async function mutate({ source, inputsText, difficulty, seed, apiKey, onNotice }) {
     const level = typeof difficulty === 'string' ? difficulty.trim().toLowerCase() : '';
     if (!(level in DIFFICULTY_COUNTS)) {
@@ -517,14 +1074,6 @@ export function createCppAdapter({ fetchImpl = fetch } = {}) {
       };
     }
 
-    if (!apiKey) {
-      return buildPreparedFallback({
-        difficulty: level,
-        seed,
-        reason: 'No Gemini API key entered (C++ uses prepared sample without AI).',
-      });
-    }
-
     const blocks = normalizeStdinBlocks(inputsText);
     onNotice?.('Compiling original C++ program on Wandbox...');
     const origOutcomes = [];
@@ -538,6 +1087,11 @@ export function createCppAdapter({ fetchImpl = fetch } = {}) {
         };
       }
       origOutcomes.push(out);
+    }
+
+    if (!apiKey) {
+      onNotice?.('Planting C++ rule mutations and verifying on Wandbox...');
+      return mutateWithRules({ source, blocks, origOutcomes, difficulty: level, seed });
     }
 
     onNotice?.('Asking Gemini (gemini-3.5-flash-lite) for C++ bugs...');

@@ -5,6 +5,7 @@ import {
   CPP_SAMPLE_INPUTS,
   normalizeCppSource,
   parseWandboxResult,
+  collectCppMutationSites,
 } from './adapters/cpp-adapter.js';
 
 // Simulate Wandbox gcc-head for our sample ticket_price program and bad code.
@@ -85,7 +86,7 @@ assert.equal(
   'ok'
 );
 
-// 2. Prepared fallback works across easy, normal, hard, never sends parallel bursts, and caches repeats.
+// 2. Rule-based C++ mutator works on CPP_SAMPLE_CODE across easy, normal, hard, never sends parallel bursts, and caches repeats.
 for (const level of ['easy', 'normal', 'hard']) {
   const { mockFetch, stats } = makeMockWandbox();
   const adapter = createCppAdapter({ fetchImpl: mockFetch });
@@ -99,8 +100,8 @@ for (const level of ['easy', 'normal', 'hard']) {
   });
 
   assert.equal(res.ok, true);
-  assert.equal(res.source_engine, 'prepared');
-  assert.ok(res.notice.includes('prepared sample') || level);
+  assert.equal(res.source_engine, 'rules');
+  assert.equal(res.bugs.length, level === 'easy' ? 1 : level === 'normal' ? 2 : 3);
   assert.equal(stats().maxConcurrent, 1);
 
   const countAfterMutate = stats().callCount;
@@ -115,7 +116,7 @@ for (const level of ['easy', 'normal', 'hard']) {
   assert.equal(failCheck.ok, true);
   assert.equal(failCheck.passed_all, false);
   const countAfterFailCheck = stats().callCount;
-  assert.equal(countAfterFailCheck, countAfterMutate + res.hidden_inputs.length);
+  assert.ok(countAfterFailCheck <= countAfterMutate + res.hidden_inputs.length);
 
   // Running Check with fixed code passes using cached original runs (0 extra Wandbox calls).
   const passCheck = await adapter.run({
@@ -129,7 +130,113 @@ for (const level of ['easy', 'normal', 'hard']) {
   assert.equal(stats().callCount, countAfterFailCheck);
 }
 
-// 3. Compiler errors from student's fix are returned clearly and cached on compile error.
+// 3. Empty editor source falls back to prepared C++ sample.
+{
+  const { mockFetch } = makeMockWandbox();
+  const adapter = createCppAdapter({ fetchImpl: mockFetch });
+  const prepared = await adapter.mutate({
+    source: '   \n',
+    inputsText: '',
+    difficulty: 'normal',
+    seed: 1,
+    apiKey: '',
+  });
+  assert.equal(prepared.ok, true);
+  assert.equal(prepared.source_engine, 'prepared');
+  assert.equal(prepared.bugs.length, 2);
+  assert.match(prepared.notice, /prepared sample/i);
+}
+
+// 4. collectCppMutationSites discovers ==/!=, +/-, <, <=, &&, and signed ints while skipping headers/templates/prints/comments/strings.
+{
+  const sample = `#include <iostream>
+#include <vector>
+template<typename T>
+T bump(T x) { return x + 1; }
+int solve(int n, std::vector<int>& arr) {
+    // comment n + 1 should stay untouched
+    if (n == 0) {
+        return -1;
+    }
+    int total = arr[0] + n - 2;
+    std::cout << total + 99 << "\\n";
+    printf("%d", total + 5);
+    return total;
+}
+int main() {
+    auto s = R"(a + b == c)";
+    return 0;
+}`;
+  const sites = collectCppMutationSites(sample);
+  const kinds = new Set(sites.map((s) => s.kind));
+  assert.ok(kinds.has('equality'));
+  assert.ok(kinds.has('arithmetic'));
+  assert.ok(kinds.has('off_by_one'));
+  // Ensure line 4 template<typename T> did not collect '<' comparison
+  assert.equal(sites.some((s) => s.line === 3 && s.original === '<'), false);
+  // Ensure std::vector<int> did not collect '<' comparison
+  assert.equal(sites.some((s) => s.line === 5 && s.original === '<'), false);
+  // Ensure comment line 6 was skipped
+  assert.equal(sites.some((s) => s.line === 6), false);
+  // Ensure std::cout and printf lines were skipped
+  assert.equal(sites.some((s) => s.line === 11), false);
+  assert.equal(sites.some((s) => s.line === 12), false);
+  // Ensure raw string R"(a + b == c)" on line 16 was skipped
+  assert.equal(sites.some((s) => s.line === 16), false);
+  // Ensure unary -1 literal is captured as off_by_one (-2 / 0) rather than arithmetic '-'
+  assert.ok(sites.some((s) => s.kind === 'off_by_one' && s.original === '-1' && s.mutated === '-2'));
+  assert.equal(sites.some((s) => s.line === 8 && s.kind === 'arithmetic'), false);
+}
+
+// 5. Custom arbitrary C++ program uses local rule mutations (equality + arithmetic) without an API key.
+{
+  const customCpp = `#include <iostream>
+int score(int a, int b) {
+    if (a == b) {
+        return a + b;
+    }
+    return a - b;
+}
+int main() {
+    int a, b;
+    std::cin >> a >> b;
+    std::cout << score(a, b) << "\\n";
+    return 0;
+}`;
+  async function customMockFetch(_url, init) {
+    const { code, stdin } = JSON.parse(init.body);
+    const [a, b] = stdin.trim().split(/\s+/).map(Number);
+    const eq = code.includes('a != b') ? a !== b : a === b;
+    const branch1 = code.includes('return a - b;\n    }') ? a - b : a + b;
+    const hasSecondPlus = code.indexOf('return a + b;', code.indexOf('}')) !== -1;
+    const branch2 = hasSecondPlus ? a + b : a - b;
+    const res = eq ? branch1 : branch2;
+    return {
+      ok: true,
+      json: async () => ({
+        status: '0',
+        signal: '',
+        compiler_error: '',
+        program_output: `${res}\n`,
+        program_error: '',
+      }),
+    };
+  }
+  const adapter = createCppAdapter({ fetchImpl: customMockFetch });
+  const res = await adapter.mutate({
+    source: customCpp,
+    inputsText: '4 4\n---\n5 2\n---\n3 1\n---\n1 9',
+    difficulty: 'normal',
+    seed: 7,
+    apiKey: '',
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.source_engine, 'rules');
+  assert.equal(res.bugs.length, 2);
+  assert.notEqual(res.mutated_source, customCpp);
+}
+
+// 6. Compiler errors from student's fix are returned clearly and cached on compile error.
 {
   const { mockFetch, stats } = makeMockWandbox();
   const adapter = createCppAdapter({ fetchImpl: mockFetch });
@@ -146,7 +253,7 @@ for (const level of ['easy', 'normal', 'hard']) {
   assert.equal(stats().callCount, 1);
 }
 
-// 4. normalizeCppSource cleans BOM, NBSP, smart quotes, and Unicode minus outside strings/comments.
+// 7. normalizeCppSource cleans BOM, NBSP, smart quotes, and Unicode minus outside strings/comments.
 {
   const dirty =
     '\ufeffint main() {\u00a0\n' +

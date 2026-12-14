@@ -108,7 +108,7 @@ function runScriptOnce(source, stdinText, varNames) {
   const wrappedBody = `'use strict';\n${source}\nreturn { ${varReaders} };`;
 
   try {
-    // Shadow network/worker globals so student code runs purely locally in its function scope.
+    // Shadow network/worker/host globals so student code runs locally inside its isolated scope.
     const fn = new Function(
       'console',
       'input',
@@ -121,6 +121,15 @@ function runScriptOnce(source, stdinText, varNames) {
       'postMessage',
       'XMLHttpRequest',
       'WebSocket',
+      'self',
+      'globalThis',
+      'Worker',
+      'SharedWorker',
+      'BroadcastChannel',
+      'indexedDB',
+      'caches',
+      'location',
+      'navigator',
       wrappedBody
     );
 
@@ -131,6 +140,15 @@ function runScriptOnce(source, stdinText, varNames) {
       input,
       String(stdinText ?? ''),
       sabTick,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
       undefined,
       undefined,
       undefined,

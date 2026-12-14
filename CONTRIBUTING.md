@@ -8,6 +8,7 @@ Thank you for contributing. This guide explains how the mutation and language-ad
 npm install
 pytest test_engine.py
 node --test test_javascript.mjs
+node --test test_app.mjs
 node test_cpp_adapter.mjs
 npm run lint
 npm run build
@@ -50,6 +51,15 @@ All rule-based JavaScript mutation discovery lives in `collectMutationSites(ast,
    });
    ```
 3. Add a unit test in `test_javascript.mjs` and run `node --test test_javascript.mjs`.
+
+### C++ (`adapters/cpp-adapter.js`)
+
+All rule-based C++ mutation discovery lives in `collectCppMutationSites(source)` in `adapters/cpp-adapter.js`.
+
+1. Scan tokens in a single pass while skipping comments (`//`, `/* */`), preprocessor directives (`#...`), strings/raw strings (`"..."`, `R"(...)"`), template/cast angle brackets, and print statements (`std::cout`, `std::cerr`, `cout`, `cerr`, `printf`, `fprintf`, `puts`).
+2. Register candidates via `addSite({ kind, line, start, end, original, mutated })`.
+3. `mutateWithRules()` filters candidates against Wandbox execution, keeping only mutations that compile and change program output on distinct lines.
+4. Add a unit test in `test_cpp_adapter.mjs` and run `node test_cpp_adapter.mjs`.
 
 ---
 

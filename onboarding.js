@@ -866,6 +866,9 @@ function initOnboarding() {
   startLensLoop();
   wireAuthEvents();
   setAuthMode('signin');
+  if (window.location.hash && window.location.hash.startsWith('#case=')) {
+    showOfflineNote('Shared case link detected — sign in or continue as guest to inspect.');
+  }
   initFirebaseAuth();
 }
 

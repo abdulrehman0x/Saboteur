@@ -31,6 +31,7 @@ jobs:
         run: |
           npm install --no-package-lock
           node --test test_javascript.mjs
+          node --test test_app.mjs
           node test_cpp_adapter.mjs
           npm run lint
           npm run build
