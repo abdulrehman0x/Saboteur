@@ -5,6 +5,7 @@ import {
   CPP_SAMPLE_INPUTS,
   normalizeCppSource,
   parseWandboxResult,
+  parseGodboltResult,
   collectCppMutationSites,
 } from './adapters/cpp-adapter.js';
 
@@ -268,4 +269,121 @@ int main() {
   assert.ok(cleaned.includes('std::cout << "ok" << (5 - 1);'));
 }
 
+// 8. parseGodboltResult handles ok, ANSI compile errors, runtime errors, and timeouts.
+{
+  assert.deepEqual(
+    parseGodboltResult({
+      code: 0,
+      didExecute: true,
+      stdout: [{ text: '90' }, { text: '80' }],
+      stderr: [],
+      buildResult: { code: 0, stderr: [] },
+    }),
+    { status: 'ok', stdout: '90\n80' }
+  );
+
+  const compErr = parseGodboltResult({
+    code: -1,
+    didExecute: false,
+    stdout: [],
+    stderr: [],
+    buildResult: {
+      code: 1,
+      stderr: [{ text: '\x1b[01;31merror:\x1b[m bad token' }],
+    },
+  });
+  assert.equal(compErr.status, 'compile_error');
+  assert.equal(compErr.compilerError, 'error: bad token');
+
+  const rtErr = parseGodboltResult({
+    code: 1,
+    didExecute: true,
+    stdout: [{ text: 'partial' }],
+    stderr: [{ text: 'boom' }],
+    buildResult: { code: 0, stderr: [] },
+  });
+  assert.equal(rtErr.status, 'runtime_error');
+  assert.equal(rtErr.exitCode, '1');
+  assert.equal(rtErr.stdout, 'partial');
+}
+
+// 9. Wandbox HTTP 429 or timeout automatically falls back to Compiler Explorer (Godbolt) for mutate and run.
+for (const failureMode of ['429', 'timeout']) {
+  const wandboxCalls = [];
+  const godboltCalls = [];
+  const { mockFetch: wandboxEval } = makeMockWandbox();
+
+  async function dualBackendFetch(url, init) {
+    if (String(url).includes('wandbox.org')) {
+      wandboxCalls.push(url);
+      if (failureMode === '429') {
+        return { ok: false, status: 429, headers: new Headers() };
+      }
+      const err = new Error('The operation was aborted.');
+      err.name = 'AbortError';
+      throw err;
+    }
+
+    godboltCalls.push(url);
+    const payload = JSON.parse(init.body);
+    const wandboxLike = await wandboxEval(url, {
+      body: JSON.stringify({
+        code: payload.source,
+        stdin: payload.options.executeParameters.stdin,
+      }),
+    });
+    const raw = await wandboxLike.json();
+    const lines = String(raw.program_output || '')
+      .replace(/\n$/, '')
+      .split('\n')
+      .filter(Boolean)
+      .map((text) => ({ text }));
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        code: Number(raw.status),
+        didExecute: true,
+        stdout: lines,
+        stderr: [],
+        buildResult: { code: 0, stderr: [] },
+      }),
+    };
+  }
+
+  const notices = [];
+  const adapter = createCppAdapter({
+    fetchImpl: dualBackendFetch,
+    enableFallback: true,
+    enablePacing: false,
+  });
+
+  const mut = await adapter.mutate({
+    source: CPP_SAMPLE_CODE,
+    inputsText: CPP_SAMPLE_INPUTS,
+    difficulty: 'normal',
+    seed: 1,
+    apiKey: '',
+    onNotice: (n) => notices.push(n),
+  });
+  assert.equal(mut.ok, true);
+  assert.equal(mut.bugs.length, 2);
+  assert.match(mut.notice, /Compiler Explorer/i);
+  assert.equal(wandboxCalls.length, 1);
+  assert.ok(godboltCalls.length > 0);
+  assert.ok(notices.some((n) => /Compiler Explorer/i.test(n)));
+
+  // Subsequent run() stays on Compiler Explorer without hammering Wandbox again.
+  const runRes = await adapter.run({
+    candidateSource: mut.original_source,
+    originalSource: mut.original_source,
+    visibleInputs: mut.visible_inputs,
+    hiddenInputs: mut.hidden_inputs,
+  });
+  assert.equal(runRes.ok, true);
+  assert.equal(runRes.passed_all, true);
+  assert.equal(wandboxCalls.length, 1);
+}
+
 console.log('All C++ adapter tests passed!');
+

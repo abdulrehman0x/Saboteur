@@ -17,6 +17,10 @@ import {
   getCleanSourceForAction,
   shouldHideInputsBox,
   formatHiddenSummary,
+  STATS_STORAGE_KEY,
+  loadSaboteurStats,
+  recordSolvedRoundStats,
+  resetStreakStats,
 } from './app-utils.js';
 import * as acorn from 'acorn';
 import { createJavascriptAdapter } from './adapters/javascript.js';
@@ -267,4 +271,45 @@ test('DOM and CSS retain onboarding two-column card layout, unobstructed lens, c
   assert.match(appJs, /els\.inputsBlock\.hidden\s*=\s*shouldHideInputsBox\(activeRound\)/);
   assert.match(appJs, /els\.breakCodeBtn\.disabled\s*=\s*isOperationInFlight\s*\|\|\s*roundActive/);
   assert.match(appJs, /SABOTAGE_STAMP_TIMINGS\.removeMs/);
+  assert.match(html, /id="solve-summary"/);
+  assert.match(html, /id="next-case-btn"[^>]*>Next case</);
+  assert.match(appJs, /recordSolvedRoundStats/);
+  assert.match(appJs, /resetStreakStats/);
+  assert.match(appJs, /handleNextCaseClick/);
 });
+
+test('Solve stats save only bestTimes and streak in localStorage and reset streak on give-up', () => {
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+  };
+
+  // First solve on easy (14s)
+  const s1 = recordSolvedRoundStats('easy', 14, mockStorage);
+  assert.deepEqual(s1, { difficulty: 'easy', timeTaken: 14, bestTime: 14, streak: 1 });
+
+  // Slower solve on easy (21s): best stays 14, streak becomes 2
+  const s2 = recordSolvedRoundStats('easy', 21, mockStorage);
+  assert.deepEqual(s2, { difficulty: 'easy', timeTaken: 21, bestTime: 14, streak: 2 });
+
+  // Faster solve on easy (0s edge case): best updates to 0, streak becomes 3
+  const s3 = recordSolvedRoundStats('easy', 0, mockStorage);
+  assert.deepEqual(s3, { difficulty: 'easy', timeTaken: 0, bestTime: 0, streak: 3 });
+
+  // Solve on hard (32s): tracked separately per difficulty, streak becomes 4
+  const s4 = recordSolvedRoundStats('hard', 32, mockStorage);
+  assert.deepEqual(s4, { difficulty: 'hard', timeTaken: 32, bestTime: 32, streak: 4 });
+
+  // Give up resets streak to 0 while keeping best times
+  const afterGiveUp = resetStreakStats(mockStorage);
+  assert.equal(afterGiveUp.streak, 0);
+  assert.deepEqual(afterGiveUp.bestTimes, { easy: 0, normal: null, hard: 32 });
+
+  // Stored JSON strictly contains only bestTimes and streak (never code or apiKey)
+  assert.equal(store.size, 1);
+  const saved = JSON.parse(store.get(STATS_STORAGE_KEY));
+  assert.deepEqual(Object.keys(saved).sort(), ['bestTimes', 'streak']);
+  assert.deepEqual(loadSaboteurStats(mockStorage), afterGiveUp);
+});
+

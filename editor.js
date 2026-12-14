@@ -186,11 +186,11 @@ export function createCodeEditor(
         };
         langCompartment = new Compartment();
 
-        // Two colors only (--code-keyword and --code-string), plus bone (--code-text) and muted comment (--code-comment).
+        // Two colors only (--code-keyword and --code-string), plus --code-text and --code-comment.
         const saboteurHighlight = HighlightStyle.define([
           {
             tag: [tags.function(tags.definition(tags.variableName))],
-            color: '#E09F3E',
+            color: '#B5D99C',
             fontWeight: '700',
           },
           {
@@ -203,16 +203,16 @@ export function createCodeEditor(
               tags.bool,
               tags.null,
             ],
-            color: '#E09F3E',
+            color: '#B5D99C',
             fontWeight: '600',
           },
           {
             tag: [tags.string, tags.special(tags.string), tags.regexp],
-            color: '#9BC53D',
+            color: '#F2D98D',
           },
           {
             tag: [tags.comment, tags.lineComment, tags.blockComment],
-            color: '#9B9181',
+            color: '#748B7E',
             fontStyle: 'italic',
           },
           {
@@ -227,15 +227,15 @@ export function createCodeEditor(
               tags.operator,
               tags.punctuation,
             ],
-            color: '#E8E0D0',
+            color: '#EAF3E6',
           },
         ]);
 
         const saboteurTheme = EditorView.theme(
           {
             '&': {
-              backgroundColor: '#1A1814',
-              color: '#E8E0D0',
+              backgroundColor: '#0A110E',
+              color: '#EAF3E6',
               height: '100%',
               fontFamily: "'JetBrains Mono', ui-monospace, monospace",
               fontSize: '18px',
@@ -243,7 +243,7 @@ export function createCodeEditor(
             },
             '.cm-scroller': {
               scrollbarWidth: 'thin',
-              scrollbarColor: '#524B41 transparent',
+              scrollbarColor: '#748B7E transparent',
             },
             '.cm-scroller::-webkit-scrollbar': {
               width: '6px',
@@ -253,19 +253,19 @@ export function createCodeEditor(
               background: 'transparent',
             },
             '.cm-scroller::-webkit-scrollbar-thumb': {
-              background: '#524B41',
+              background: '#748B7E',
               borderRadius: '0',
             },
             '.cm-content': {
               padding: '14px 0',
-              caretColor: '#E09F3E',
+              caretColor: '#B5D99C',
             },
             '.cm-line': {
               padding: '0 16px 0 4px',
             },
             '.cm-gutters': {
-              backgroundColor: '#1A1814',
-              color: '#9B9181',
+              backgroundColor: '#0A110E',
+              color: '#748B7E',
               borderRight: '0',
               userSelect: 'none',
             },
@@ -281,27 +281,27 @@ export function createCodeEditor(
               display: 'block',
               width: '4px',
               height: '100%',
-              backgroundColor: '#2D6A4F',
+              backgroundColor: '#B5D99C',
             },
             '.cm-lineNumbers .cm-gutterElement': {
-              color: '#9B9181',
+              color: '#748B7E',
               fontSize: '14px',
               textAlign: 'right',
               padding: '0 20px 0 12px',
               minWidth: '48px',
             },
             '.cm-activeLine': {
-              backgroundColor: 'rgba(232, 224, 208, 0.04)',
+              backgroundColor: 'rgba(234, 243, 230, 0.05)',
             },
             '.cm-cursor, .cm-dropCursor': {
-              borderLeft: '2px solid #E09F3E',
+              borderLeft: '2px solid #B5D99C',
             },
             '&.cm-focused': {
-              outline: '3px solid #C77B00',
+              outline: '3px solid #B5D99C',
               outlineOffset: '-3px',
             },
             '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
-              backgroundColor: 'rgba(224, 159, 62, 0.25)',
+              backgroundColor: 'rgba(181, 217, 156, 0.25)',
             },
           },
           { dark: true }

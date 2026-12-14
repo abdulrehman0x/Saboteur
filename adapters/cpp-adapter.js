@@ -1,8 +1,11 @@
-// C++ language adapter using Wandbox (sequential, cached, 15s timeout) and Gemini with prepared-sample fallback.
+// C++ language adapter using Wandbox with automatic Compiler Explorer fallback, lazy rule scanning, and caching.
 import { fetchGeminiBugCandidates } from '../gemini.js';
 
 const WANDBOX_URL = 'https://wandbox.org/api/compile.json';
-const WANDBOX_TIMEOUT_MS = 15000;
+const WANDBOX_TIMEOUT_MS = 22000;
+const GODBOLT_URL = 'https://godbolt.org/api/compiler/g142/compile';
+const GODBOLT_TIMEOUT_MS = 20000;
+const REAL_FETCH_SPACING_MS = 300;
 const DIFFICULTY_COUNTS = { easy: 1, normal: 2, hard: 3 };
 const COUNT_TO_DIFFICULTY = { 1: 'easy', 2: 'normal', 3: 'hard' };
 const COMPARISON_FLIPS = { '<': '<=', '<=': '<', '>': '>=', '>=': '>' };
@@ -590,6 +593,60 @@ export function collectCppMutationSites(source) {
   return sites;
 }
 
+function stripAnsi(str) {
+  return String(str ?? '').replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
+}
+
+export function parseGodboltResult(raw) {
+  const buildCode = raw?.buildResult?.code;
+  const didExecute = Boolean(raw?.didExecute);
+  const buildErr = (raw?.buildResult?.stderr || [])
+    .map((item) => stripAnsi(item?.text ?? ''))
+    .join('\n')
+    .trim();
+  const stderrText = (raw?.stderr || [])
+    .map((item) => stripAnsi(item?.text ?? ''))
+    .join('\n')
+    .trim();
+  const stdoutText = (raw?.stdout || [])
+    .map((item) => String(item?.text ?? ''))
+    .join('\n');
+
+  if (
+    (typeof buildCode === 'number' && buildCode !== 0) ||
+    (!didExecute && buildErr.length > 0)
+  ) {
+    return {
+      status: 'compile_error',
+      compilerError: buildErr || stderrText || 'Compilation failed.',
+      stdout: '',
+    };
+  }
+
+  const exitCode = raw?.code ?? 0;
+  if (raw?.timedOut) {
+    return {
+      status: 'runtime_error',
+      exitCode: String(exitCode),
+      signal: 'TIMEOUT',
+      stdout: stdoutText,
+      stderr: stderrText || 'Execution timed out.',
+    };
+  }
+
+  if (Number(exitCode) !== 0) {
+    return {
+      status: 'runtime_error',
+      exitCode: String(exitCode),
+      signal: '',
+      stdout: stdoutText,
+      stderr: stderrText,
+    };
+  }
+
+  return { status: 'ok', stdout: stdoutText };
+}
+
 export function parseWandboxResult(raw) {
   const status = String(raw?.status ?? '');
   const signal = String(raw?.signal ?? '');
@@ -678,9 +735,39 @@ function pickSplits(total, seed) {
   return splits;
 }
 
-export function createCppAdapter({ fetchImpl = fetch } = {}) {
+class BackendSwitchError extends Error {
+  constructor(backend, reason) {
+    super(`Switched C++ compiler backend to ${backend}: ${reason}`);
+    this.name = 'BackendSwitchError';
+    this.backend = backend;
+    this.reason = reason;
+  }
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function parseRetryDelayMs(response, attempt) {
+  const header = response?.headers?.get?.('Retry-After');
+  if (header) {
+    const secs = Number(header);
+    if (Number.isFinite(secs) && secs >= 0) {
+      return Math.min(5000, Math.max(300, Math.round(secs * 1000)));
+    }
+  }
+  return attempt === 0 ? 1200 : 2500;
+}
+
+export function createCppAdapter({
+  fetchImpl = fetch,
+  enableFallback = fetchImpl === fetch,
+  enablePacing = fetchImpl === fetch,
+} = {}) {
   const compileCache = new Map();
   const compileErrorCache = new Map();
+  let activeBackend = 'wandbox';
+  let lastRequestAt = 0;
   let queue = Promise.resolve();
 
   function enqueue(fn) {
@@ -689,66 +776,199 @@ export function createCppAdapter({ fetchImpl = fetch } = {}) {
     return next;
   }
 
-  async function compileAndRunOne(code, stdin) {
-    if (compileErrorCache.has(code)) {
-      return compileErrorCache.get(code);
+  function backendLabel() {
+    return activeBackend === 'godbolt' ? 'Compiler Explorer' : 'Wandbox';
+  }
+
+  async function paceRequest() {
+    if (!enablePacing) {
+      return;
     }
-    const cacheKey = JSON.stringify([code, stdin]);
-    if (compileCache.has(cacheKey)) {
-      return compileCache.get(cacheKey);
+    const elapsed = Date.now() - lastRequestAt;
+    const minSpacing = activeBackend === 'godbolt' ? 120 : REAL_FETCH_SPACING_MS;
+    if (elapsed < minSpacing) {
+      await sleep(minSpacing - elapsed);
     }
+    lastRequestAt = Date.now();
+  }
 
-    return enqueue(async () => {
-      if (compileErrorCache.has(code)) {
-        return compileErrorCache.get(code);
-      }
-      if (compileCache.has(cacheKey)) {
-        return compileCache.get(cacheKey);
-      }
+  async function postWithTimeout(url, options, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetchImpl(url, {
+        ...options,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), WANDBOX_TIMEOUT_MS);
+  async function requestWandbox(code, stdin) {
+    const maxAttempts = enableFallback ? 1 : 3;
+    let lastErr = null;
 
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      await paceRequest();
       try {
-        const response = await fetchImpl(WANDBOX_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            compiler: 'gcc-head',
-            code,
-            stdin,
-          }),
-          signal: controller.signal,
-        });
+        const response = await postWithTimeout(
+          WANDBOX_URL,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              compiler: 'gcc-head',
+              code,
+              stdin,
+            }),
+          },
+          WANDBOX_TIMEOUT_MS
+        );
+
+        if (response.status === 429 || response.status >= 500) {
+          const msg = `Wandbox returned HTTP ${response.status}.`;
+          if (attempt + 1 < maxAttempts) {
+            await sleep(parseRetryDelayMs(response, attempt));
+            continue;
+          }
+          throw new Error(msg);
+        }
 
         if (!response.ok) {
           throw new Error(`Wandbox returned HTTP ${response.status}.`);
         }
 
         const raw = await response.json();
-        const parsed = parseWandboxResult(raw);
-
-        if (parsed.status === 'compile_error') {
-          compileErrorCache.set(code, parsed);
-        } else {
-          if (compileCache.size > 200) {
-            compileCache.clear();
-          }
-          compileCache.set(cacheKey, parsed);
-        }
-        return parsed;
+        return parseWandboxResult(raw);
       } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') {
-          throw new Error('Wandbox timed out after 15 seconds.');
+        if (err?.name === 'AbortError') {
+          lastErr = new Error('Wandbox timed out after 22 seconds.');
+        } else {
+          lastErr = err instanceof Error ? err : new Error(String(err));
         }
-        throw new Error(
-          `Wandbox request failed (check internet connection): ${
-            err instanceof Error ? err.message : String(err)
-          }`
-        );
-      } finally {
-        clearTimeout(timer);
+        if (attempt + 1 < maxAttempts) {
+          await sleep(1200 * (attempt + 1));
+          continue;
+        }
       }
+    }
+    throw lastErr;
+  }
+
+  async function requestGodbolt(code, stdin) {
+    const maxAttempts = 3;
+    let lastErr = null;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      await paceRequest();
+      try {
+        const response = await postWithTimeout(
+          GODBOLT_URL,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({
+              source: code,
+              options: {
+                compilerOptions: { executorRequest: true },
+                filters: { execute: true },
+                executeParameters: { stdin },
+              },
+              lang: 'c++',
+            }),
+          },
+          GODBOLT_TIMEOUT_MS
+        );
+
+        if (response.status === 429 || response.status >= 500) {
+          const msg = `Compiler Explorer returned HTTP ${response.status}.`;
+          if (attempt + 1 < maxAttempts) {
+            await sleep(parseRetryDelayMs(response, attempt));
+            continue;
+          }
+          throw new Error(msg);
+        }
+
+        if (!response.ok) {
+          throw new Error(`Compiler Explorer returned HTTP ${response.status}.`);
+        }
+
+        const raw = await response.json();
+        return parseGodboltResult(raw);
+      } catch (err) {
+        if (err?.name === 'AbortError') {
+          lastErr = new Error('Compiler Explorer timed out after 20 seconds.');
+        } else {
+          lastErr = err instanceof Error ? err : new Error(String(err));
+        }
+        if (attempt + 1 < maxAttempts) {
+          await sleep(1000 * (attempt + 1));
+          continue;
+        }
+      }
+    }
+    throw lastErr;
+  }
+
+  async function compileAndRunOne(code, stdin) {
+    const errKey = `${activeBackend}:${code}`;
+    if (compileErrorCache.has(errKey)) {
+      return compileErrorCache.get(errKey);
+    }
+    const cacheKey = JSON.stringify([activeBackend, code, stdin]);
+    if (compileCache.has(cacheKey)) {
+      return compileCache.get(cacheKey);
+    }
+
+    return enqueue(async () => {
+      const currentErrKey = `${activeBackend}:${code}`;
+      if (compileErrorCache.has(currentErrKey)) {
+        return compileErrorCache.get(currentErrKey);
+      }
+      const currentCacheKey = JSON.stringify([activeBackend, code, stdin]);
+      if (compileCache.has(currentCacheKey)) {
+        return compileCache.get(currentCacheKey);
+      }
+
+      const usedBackend = activeBackend;
+      let parsed;
+
+      if (usedBackend === 'wandbox') {
+        try {
+          parsed = await requestWandbox(code, stdin);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (enableFallback) {
+            activeBackend = 'godbolt';
+            throw new BackendSwitchError('godbolt', msg);
+          }
+          if (msg.startsWith('Wandbox timed out')) {
+            throw new Error(msg);
+          }
+          throw new Error(`Wandbox request failed (check internet connection): ${msg}`);
+        }
+      } else {
+        try {
+          parsed = await requestGodbolt(code, stdin);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          throw new Error(`C++ compiler request failed (check internet connection): ${msg}`);
+        }
+      }
+
+      if (parsed.status === 'compile_error') {
+        compileErrorCache.set(`${usedBackend}:${code}`, parsed);
+      } else {
+        if (compileCache.size > 200) {
+          compileCache.clear();
+        }
+        compileCache.set(JSON.stringify([usedBackend, code, stdin]), parsed);
+      }
+      return parsed;
     });
   }
 
@@ -926,64 +1146,104 @@ export function createCppAdapter({ fetchImpl = fetch } = {}) {
       };
     }
 
-    const effective = [];
-    for (const site of candidates) {
-      const mutatedCode = applyTextEdits(source, [site]);
-      let changed = false;
-      for (let i = 0; i < blocks.length; i++) {
-        const outcome = await compileAndRunOne(mutatedCode, blocks[i]);
-        if (outcome.status === 'compile_error') {
-          changed = false;
-          break;
-        }
-        if (!outcomesEqual(outcome, origOutcomes[i])) {
-          changed = true;
-          break;
-        }
-      }
-      if (changed) {
-        effective.push(site);
-      }
-    }
-
-    if (effective.length === 0) {
-      return {
-        ok: false,
-        error_code: 'no_possible_mutation',
-        error: "No possible C++ mutation changed the program's output.",
-      };
-    }
-
     const rng = seededRng(seed);
-    const byLine = new Map();
-    for (const site of effective) {
-      if (!byLine.has(site.line)) {
-        byLine.set(site.line, []);
+    const rawByLine = new Map();
+    for (const site of candidates) {
+      if (!rawByLine.has(site.line)) {
+        rawByLine.set(site.line, []);
       }
-      byLine.get(site.line).push(site);
+      rawByLine.get(site.line).push(site);
     }
-    for (const group of byLine.values()) {
+    for (const group of rawByLine.values()) {
       for (let i = group.length - 1; i > 0; i--) {
         const j = Math.floor(rng() * (i + 1));
         [group[i], group[j]] = [group[j], group[i]];
       }
     }
 
-    const linesOrder = Array.from(byLine.keys());
-    for (let i = linesOrder.length - 1; i > 0; i--) {
+    const rawLinesOrder = Array.from(rawByLine.keys());
+    for (let i = rawLinesOrder.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
-      [linesOrder[i], linesOrder[j]] = [linesOrder[j], linesOrder[i]];
+      [rawLinesOrder[i], rawLinesOrder[j]] = [rawLinesOrder[j], rawLinesOrder[i]];
+    }
+
+    const splits = pickSplits(blocks.length, seed);
+    const preferredOrder =
+      splits.length > 0
+        ? [...splits[0].visible, ...splits[0].hidden]
+        : Array.from({ length: blocks.length }, (_, i) => i);
+
+    async function isSiteEffective(site) {
+      const mutatedCode = applyTextEdits(source, [site]);
+      for (const idx of preferredOrder) {
+        const outcome = await compileAndRunOne(mutatedCode, blocks[idx]);
+        if (outcome.status === 'compile_error') {
+          return false;
+        }
+        if (!outcomesEqual(outcome, origOutcomes[idx])) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    const effectiveByLine = new Map();
+    const effectiveLinesOrder = [];
+    const testedSiteOffsetByLine = new Map();
+    let scanCursor = 0;
+
+    async function findNextEffectiveLines(minCount) {
+      while (effectiveLinesOrder.length < minCount && scanCursor < rawLinesOrder.length) {
+        const line = rawLinesOrder[scanCursor];
+        scanCursor += 1;
+        const group = rawByLine.get(line) || [];
+        let idx = 0;
+        const validSites = [];
+        while (idx < group.length) {
+          const site = group[idx];
+          idx += 1;
+          if (await isSiteEffective(site)) {
+            validSites.push(site);
+            break;
+          }
+        }
+        testedSiteOffsetByLine.set(line, idx);
+        if (validSites.length > 0) {
+          effectiveByLine.set(line, validSites);
+          effectiveLinesOrder.push(line);
+        }
+      }
+    }
+
+    async function expandRemainingSitesOnEffectiveLines() {
+      let added = false;
+      for (const line of effectiveLinesOrder) {
+        const group = rawByLine.get(line) || [];
+        let idx = testedSiteOffsetByLine.get(line) ?? group.length;
+        const list = effectiveByLine.get(line);
+        while (idx < group.length) {
+          const site = group[idx];
+          idx += 1;
+          if (await isSiteEffective(site)) {
+            list.push(site);
+            added = true;
+          }
+        }
+        testedSiteOffsetByLine.set(line, idx);
+      }
+      return added;
     }
 
     const targetCount = DIFFICULTY_COUNTS[difficulty];
-    const splits = pickSplits(blocks.length, seed);
 
-    if (linesOrder.length >= targetCount) {
+    // Lazily verify only as many lines as needed to build a valid combination.
+    await findNextEffectiveLines(targetCount);
+    while (effectiveLinesOrder.length >= targetCount) {
       for (const split of splits) {
         const found = await evaluateRuleCombo(
           source,
-          linesOrder,
-          byLine,
+          effectiveLinesOrder,
+          effectiveByLine,
           targetCount,
           blocks,
           origOutcomes,
@@ -1010,18 +1270,33 @@ export function createCppAdapter({ fetchImpl = fetch } = {}) {
             hidden_inputs: split.hidden.map((i) => blocks[i]),
             expected_texts: split.visible.map((i) => formatCppOutcome(origOutcomes[i])),
             mutated_texts: found.visibleOutcomes.map(formatCppOutcome),
-            notice: 'Planted by C++ rule-based engine and compiled on Wandbox.',
+            notice: `Planted by C++ rule-based engine and compiled on ${backendLabel()}.`,
           };
         }
       }
+      if (scanCursor < rawLinesOrder.length) {
+        await findNextEffectiveLines(effectiveLinesOrder.length + 1);
+      } else if (await expandRemainingSitesOnEffectiveLines()) {
+        continue;
+      } else {
+        break;
+      }
     }
 
-    for (let fallback = Math.min(targetCount - 1, linesOrder.length); fallback >= 1; fallback--) {
+    if (effectiveLinesOrder.length === 0) {
+      return {
+        ok: false,
+        error_code: 'no_possible_mutation',
+        error: "No possible C++ mutation changed the program's output.",
+      };
+    }
+
+    for (let fallback = Math.min(targetCount - 1, effectiveLinesOrder.length); fallback >= 1; fallback--) {
       for (const split of splits) {
         const found = await evaluateRuleCombo(
           source,
-          linesOrder,
-          byLine,
+          effectiveLinesOrder,
+          effectiveByLine,
           fallback,
           blocks,
           origOutcomes,
@@ -1047,7 +1322,7 @@ export function createCppAdapter({ fetchImpl = fetch } = {}) {
     };
   }
 
-  async function mutate({ source, inputsText, difficulty, seed, apiKey, onNotice }) {
+  async function mutateOnce({ source, inputsText, difficulty, seed, apiKey, onNotice }) {
     const level = typeof difficulty === 'string' ? difficulty.trim().toLowerCase() : '';
     if (!(level in DIFFICULTY_COUNTS)) {
       return {
@@ -1075,7 +1350,7 @@ export function createCppAdapter({ fetchImpl = fetch } = {}) {
     }
 
     const blocks = normalizeStdinBlocks(inputsText);
-    onNotice?.('Compiling original C++ program on Wandbox...');
+    onNotice?.(`Compiling original C++ program on ${backendLabel()}...`);
     const origOutcomes = [];
     for (const block of blocks) {
       const out = await compileAndRunOne(source, block);
@@ -1090,7 +1365,7 @@ export function createCppAdapter({ fetchImpl = fetch } = {}) {
     }
 
     if (!apiKey) {
-      onNotice?.('Planting C++ rule mutations and verifying on Wandbox...');
+      onNotice?.(`Planting C++ rule mutations and verifying on ${backendLabel()}...`);
       return mutateWithRules({ source, blocks, origOutcomes, difficulty: level, seed });
     }
 
@@ -1111,7 +1386,7 @@ export function createCppAdapter({ fetchImpl = fetch } = {}) {
       });
     }
 
-    onNotice?.('Checking Gemini C++ candidates on Wandbox...');
+    onNotice?.(`Checking Gemini C++ candidates on ${backendLabel()}...`);
     const targetCount = DIFFICULTY_COUNTS[level];
     const byLine = new Map();
 
@@ -1158,7 +1433,7 @@ export function createCppAdapter({ fetchImpl = fetch } = {}) {
           hidden_inputs: split.hidden.map((i) => blocks[i]),
           expected_texts: split.visible.map((i) => formatCppOutcome(origOutcomes[i])),
           mutated_texts: combo.visibleOutcomes.map(formatCppOutcome),
-          notice: 'Planted by Gemini (gemini-3.5-flash-lite) and compiled on Wandbox.',
+          notice: `Planted by Gemini (gemini-3.5-flash-lite) and compiled on ${backendLabel()}.`,
         };
       }
     }
@@ -1170,7 +1445,21 @@ export function createCppAdapter({ fetchImpl = fetch } = {}) {
     });
   }
 
-  async function run({ candidateSource, originalSource, visibleInputs, hiddenInputs }) {
+  async function mutate(params) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await mutateOnce(params);
+      } catch (err) {
+        if (err instanceof BackendSwitchError && attempt === 0) {
+          params.onNotice?.('Wandbox busy or timed out — switching to Compiler Explorer (GCC)...');
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
+  async function runOnce({ candidateSource, originalSource, visibleInputs, hiddenInputs }) {
     candidateSource = normalizeCppSource(candidateSource || '');
     originalSource = normalizeCppSource(originalSource || '');
     if (!/\bmain\s*\(/.test(candidateSource)) {
@@ -1226,6 +1515,19 @@ export function createCppAdapter({ fetchImpl = fetch } = {}) {
       hidden_passed: hiddenPassed,
       hidden_failed: hiddenFailed,
     };
+  }
+
+  async function run(params) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await runOnce(params);
+      } catch (err) {
+        if (err instanceof BackendSwitchError && attempt === 0) {
+          continue;
+        }
+        throw err;
+      }
+    }
   }
 
   return {

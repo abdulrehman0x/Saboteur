@@ -394,3 +394,94 @@ export function formatHiddenSummary(hiddenCount) {
   return `HIDDEN CHECKS HELD BACK: ${hiddenCount}`;
 }
 
+export const STATS_STORAGE_KEY = 'saboteur_stats_v1';
+const VALID_DIFFICULTIES = ['easy', 'normal', 'hard'];
+
+export function createEmptyStats() {
+  return {
+    bestTimes: {
+      easy: null,
+      normal: null,
+      hard: null,
+    },
+    streak: 0,
+  };
+}
+
+export function normalizeDifficulty(difficulty) {
+  const level = String(difficulty ?? '').toLowerCase();
+  return VALID_DIFFICULTIES.includes(level) ? level : 'normal';
+}
+
+export function sanitizeStats(raw) {
+  const stats = createEmptyStats();
+  if (!raw || typeof raw !== 'object') {
+    return stats;
+  }
+  const rawBest = raw.bestTimes && typeof raw.bestTimes === 'object' ? raw.bestTimes : {};
+  for (const level of VALID_DIFFICULTIES) {
+    const val = rawBest[level];
+    if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+      stats.bestTimes[level] = Math.floor(val);
+    }
+  }
+  if (typeof raw.streak === 'number' && Number.isFinite(raw.streak) && raw.streak >= 0) {
+    stats.streak = Math.floor(raw.streak);
+  }
+  return stats;
+}
+
+export function loadSaboteurStats(storage = globalThis.localStorage) {
+  try {
+    if (!storage || typeof storage.getItem !== 'function') {
+      return createEmptyStats();
+    }
+    const raw = storage.getItem(STATS_STORAGE_KEY);
+    if (!raw) {
+      return createEmptyStats();
+    }
+    return sanitizeStats(JSON.parse(raw));
+  } catch {
+    return createEmptyStats();
+  }
+}
+
+export function saveSaboteurStats(stats, storage = globalThis.localStorage) {
+  const clean = sanitizeStats(stats);
+  try {
+    if (storage && typeof storage.setItem === 'function') {
+      storage.setItem(STATS_STORAGE_KEY, JSON.stringify(clean));
+    }
+  } catch {
+    // Ignore storage quota or privacy-mode errors
+  }
+  return clean;
+}
+
+export function recordSolvedRoundStats(difficulty, elapsedSec, storage = globalThis.localStorage) {
+  const level = normalizeDifficulty(difficulty);
+  const timeTaken =
+    typeof elapsedSec === 'number' && Number.isFinite(elapsedSec) && elapsedSec >= 0
+      ? Math.floor(elapsedSec)
+      : 0;
+  const stats = loadSaboteurStats(storage);
+  stats.streak += 1;
+  const prevBest = stats.bestTimes[level];
+  if (prevBest === null || timeTaken < prevBest) {
+    stats.bestTimes[level] = timeTaken;
+  }
+  saveSaboteurStats(stats, storage);
+  return {
+    difficulty: level,
+    timeTaken,
+    bestTime: stats.bestTimes[level],
+    streak: stats.streak,
+  };
+}
+
+export function resetStreakStats(storage = globalThis.localStorage) {
+  const stats = loadSaboteurStats(storage);
+  stats.streak = 0;
+  return saveSaboteurStats(stats, storage);
+}
+

@@ -1,19 +1,20 @@
 /* SABOTEUR — Declassified 1970s Crime Lab Editorial Design System */
 
 :root {
-  --paper:         #EDE6D8;   /* main background — aged manila */
-  --paper-raised:  #F5EFE3;   /* cards, panels */
-  --ink:           #14120E;   /* primary text */
-  --ink-muted:     #524B41;   /* secondary text — projector-safe AA/AAA */
-  --rule:          #14120E;   /* borders — always 2px */
-  --sabotage:      #C1121F;   /* broken state, stamp, alerts */
-  --verified:      #2D6A4F;   /* passing state */
-  --hint:          #C77B00;   /* focus rings */
-  --code-bg:       #1A1814;   /* code editor surface (warm black) */
-  --code-text:     #E8E0D0;   /* bone */
-  --code-keyword:  #E09F3E;   /* amber */
-  --code-string:   #9BC53D;   /* acid green */
-  --code-comment:  #9B9181;   /* muted — projector-safe >=4.5:1 on #1A1814 */
+  --paper:         #DCEBC8;   /* page background */
+  --paper-raised:  #EEF6E2;   /* cards, panels */
+  --ink:           #14261C;   /* main text */
+  --ink-muted:     #46584B;
+  --rule:          #B4CC9E;
+  --accent:        #14261C;   /* buttons, focus, links */
+  --sabotage:      #A61B12;
+  --verified:      #1F5C3F;
+  --hint:          #8A5300;
+  --code-bg:       #0A110E;
+  --code-text:     #EAF3E6;
+  --code-keyword:  #B5D99C;
+  --code-string:   #F2D98D;
+  --code-comment:  #748B7E;
 
   --font-display:  'Fraunces', Georgia, serif;
   --font-sans:     'IBM Plex Sans', system-ui, -apple-system, sans-serif;
@@ -73,7 +74,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 summary:focus-visible {
-  outline: 3px solid var(--hint);
+  outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -149,22 +150,22 @@ summary:focus-visible {
   letter-spacing: 0.2em;
   text-transform: uppercase;
   padding: 6px 14px;
-  border: 2px solid var(--ink);
+  border: 2px solid var(--rule);
   color: var(--ink);
-  background-color: transparent;
+  background-color: var(--paper-raised);
   border-radius: 2px;
 }
 
 .status-pill[data-state='SABOTAGED'] {
   border-color: var(--sabotage);
   color: var(--sabotage);
-  background-color: rgba(193, 18, 31, 0.08);
+  background-color: rgba(166, 27, 18, 0.10);
 }
 
 .status-pill[data-state='VERIFIED'] {
   border-color: var(--verified);
   color: var(--verified);
-  background-color: rgba(45, 106, 79, 0.08);
+  background-color: rgba(31, 92, 63, 0.10);
 }
 
 .top-actions {
@@ -179,8 +180,8 @@ summary:focus-visible {
   align-items: center;
   gap: 8px;
   padding: 8px 14px;
-  border: 2px solid var(--ink);
-  background-color: var(--paper);
+  border: 2px solid var(--rule);
+  background-color: var(--paper-raised);
   color: var(--ink);
   font-family: var(--font-mono);
   font-weight: 600;
@@ -193,8 +194,9 @@ summary:focus-visible {
 }
 
 .ghost-btn:hover:not(:disabled) {
-  background-color: var(--ink);
-  color: var(--paper);
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper-raised);
 }
 
 .ghost-btn:active:not(:disabled),
@@ -293,6 +295,11 @@ summary:focus-visible {
   letter-spacing: 0.06em;
   cursor: pointer;
   border-radius: 2px;
+}
+
+.compact-select option {
+  background-color: var(--paper-raised);
+  color: var(--ink);
 }
 
 .editor-stage {
@@ -405,11 +412,11 @@ summary:focus-visible {
 }
 
 .editor-fallback::selection {
-  background-color: rgba(224, 159, 62, 0.25);
+  background-color: rgba(181, 217, 156, 0.25);
 }
 
 .editor-fallback:focus {
-  outline: 2px solid var(--hint);
+  outline: 2px solid var(--code-keyword);
   outline-offset: -2px;
 }
 
@@ -490,7 +497,7 @@ summary:focus-visible {
 
 .runtime-retry-btn:hover:not(:disabled) {
   background-color: var(--sabotage);
-  color: var(--paper);
+  color: var(--paper-raised);
 }
 
 .runtime-retry-btn:active:not(:disabled),
@@ -562,7 +569,7 @@ summary:focus-visible {
   font-size: 12px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--sabotage);
+  color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
@@ -673,6 +680,13 @@ summary:focus-visible {
   border-radius: 2px;
 }
 
+.lab-input::placeholder,
+.lab-textarea::placeholder,
+.pass-input::placeholder {
+  color: var(--ink-muted);
+  opacity: 0.85;
+}
+
 .lab-textarea {
   resize: vertical;
   min-height: 68px;
@@ -701,13 +715,13 @@ summary:focus-visible {
 .notice-bar[data-tone='sabotage'] {
   border-color: var(--sabotage);
   color: var(--sabotage);
-  background-color: rgba(193, 18, 31, 0.08);
+  background-color: rgba(166, 27, 18, 0.09);
 }
 
 .notice-bar[data-tone='verified'] {
   border-color: var(--verified);
   color: var(--verified);
-  background-color: rgba(45, 106, 79, 0.08);
+  background-color: rgba(31, 92, 63, 0.09);
 }
 
 .diagnostic-box {
@@ -755,7 +769,7 @@ summary:focus-visible {
 
 .suggestion-btn:hover {
   background-color: var(--sabotage);
-  color: var(--paper);
+  color: var(--paper-raised);
 }
 
 .suggestion-btn:active {
@@ -1030,6 +1044,69 @@ summary:focus-visible {
   color: var(--sabotage);
 }
 
+.solve-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 12px;
+  border: 2px solid var(--verified);
+  background-color: rgba(31, 92, 63, 0.08);
+}
+
+.solve-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.3;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.solve-metric strong {
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.next-case-btn {
+  padding: 8px 14px;
+  border: 2px solid var(--accent);
+  background-color: var(--accent);
+  color: var(--paper-raised);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: transform 80ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.next-case-btn:hover:not(:disabled) {
+  background-color: var(--paper-raised);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.next-case-btn:active:not(:disabled),
+.next-case-btn.is-pressing:not(:disabled) {
+  transform: translateY(2px);
+}
+
+.next-case-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .bugs-list {
   margin: 0;
   padding: 0;
@@ -1119,13 +1196,13 @@ summary:focus-visible {
 
 .diff-del {
   color: var(--verified);
-  background-color: rgba(45, 106, 79, 0.08);
+  background-color: rgba(31, 92, 63, 0.10);
   padding: 2px 6px;
 }
 
 .diff-add {
   color: var(--sabotage);
-  background-color: rgba(193, 18, 31, 0.08);
+  background-color: rgba(166, 27, 18, 0.10);
   padding: 2px 6px;
 }
 
@@ -1174,9 +1251,9 @@ summary:focus-visible {
 
 .run-tests-btn {
   padding: 18px 28px;
-  border: 2px solid var(--ink);
-  background-color: transparent;
-  color: var(--ink);
+  border: 2px solid var(--accent);
+  background-color: var(--accent);
+  color: var(--paper-raised);
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 13px;
@@ -1189,8 +1266,9 @@ summary:focus-visible {
 }
 
 .run-tests-btn:hover:not(:disabled) {
-  background-color: var(--ink);
-  color: var(--paper);
+  background-color: var(--paper-raised);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .run-tests-btn.is-pressing:not(:disabled),
@@ -1215,7 +1293,7 @@ summary:focus-visible {
   padding: 12px 18px;
   border: 2px solid var(--hint);
   background-color: var(--paper-raised);
-  color: var(--ink);
+  color: var(--hint);
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 12px;
@@ -1228,8 +1306,8 @@ summary:focus-visible {
 }
 
 .hint-btn:hover:not(:disabled) {
-  background-color: var(--ink);
-  color: var(--paper);
+  background-color: var(--hint);
+  color: var(--paper-raised);
 }
 
 .hint-btn.is-pressing:not(:disabled),
@@ -1260,7 +1338,7 @@ summary:focus-visible {
 
 .break-code-btn:hover:not(:disabled) {
   background-color: var(--sabotage);
-  color: var(--paper);
+  color: var(--paper-raised);
 }
 
 .break-code-btn.is-pressing:not(:disabled),
@@ -1434,14 +1512,14 @@ summary:focus-visible {
 }
 
 .stamp-afterimage--sabotage {
-  border: 1px solid rgba(193, 18, 31, 0.16);
-  -webkit-text-stroke: 1px rgba(193, 18, 31, 0.16);
+  border: 1px solid rgba(166, 27, 18, 0.22);
+  -webkit-text-stroke: 1px rgba(166, 27, 18, 0.22);
   transform: rotate(-6deg);
 }
 
 .stamp-afterimage--verified {
-  border: 1px solid rgba(45, 106, 79, 0.16);
-  -webkit-text-stroke: 1px rgba(45, 106, 79, 0.16);
+  border: 1px solid rgba(31, 92, 63, 0.22);
+  -webkit-text-stroke: 1px rgba(31, 92, 63, 0.22);
   transform: rotate(4deg);
 }
 
@@ -1473,7 +1551,7 @@ summary:focus-visible {
 
 .toast-item {
   background-color: var(--ink);
-  color: var(--paper);
+  color: var(--paper-raised);
   font-family: var(--font-mono);
   font-weight: 600;
   font-size: 12px;
@@ -1570,7 +1648,7 @@ summary:focus-visible {
 .scene-paper-layer {
   z-index: 1;
   background-color: var(--paper);
-  color: rgba(20, 18, 14, 0.13);
+  color: rgba(20, 38, 28, 0.15);
 }
 
 .scene-lens-layer {
@@ -1701,18 +1779,18 @@ summary:focus-visible {
 }
 
 .crime-line-hit:hover {
-  background-color: rgba(20, 18, 14, 0.06);
-  outline: 1px dashed rgba(20, 18, 14, 0.45);
+  background-color: rgba(20, 38, 28, 0.07);
+  outline: 1px dashed rgba(20, 38, 28, 0.45);
   outline-offset: -1px;
 }
 
 .crime-line-hit:focus-visible {
-  outline: 3px solid var(--hint);
+  outline: 3px solid var(--accent);
   outline-offset: -3px;
 }
 
 .scene-code-row.is-verified-row {
-  background-color: rgba(45, 106, 79, 0.12);
+  background-color: rgba(31, 92, 63, 0.10);
 }
 
 .scene-code-left {
@@ -1780,15 +1858,15 @@ summary:focus-visible {
 
 .scene-lens-layer .scene-examiner-note {
   opacity: 1;
-  color: var(--sabotage);
+  color: #FF7A6B;
 }
 
 .scene-lens-layer .scene-code-row.is-sabotaged-line {
-  background-color: rgba(193, 18, 31, 0.16);
+  background-color: rgba(255, 122, 107, 0.16);
 }
 
 .scene-lens-layer .scene-code-row.is-verified-row {
-  background-color: rgba(45, 106, 79, 0.24);
+  background-color: rgba(181, 217, 156, 0.20);
 }
 
 .scene-lens-layer .scene-code-row.is-verified-row .scene-examiner-note {
@@ -1796,7 +1874,7 @@ summary:focus-visible {
 }
 
 .scene-lens-layer .scene-code-row.is-focused-row {
-  outline: 3px solid var(--hint);
+  outline: 3px solid var(--code-keyword);
   outline-offset: -3px;
 }
 
@@ -2017,7 +2095,7 @@ summary:focus-visible {
 
 .auth-session-banner {
   border: 2px solid var(--verified);
-  background-color: rgba(45, 106, 79, 0.08);
+  background-color: rgba(31, 92, 63, 0.10);
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -2051,7 +2129,7 @@ summary:focus-visible {
   width: 100%;
   min-height: 40px;
   padding: 9px 14px;
-  border: 2px solid var(--ink);
+  border: 2px solid var(--rule);
   border-radius: 2px;
   font-family: var(--font-mono);
   font-weight: 700;
@@ -2076,13 +2154,15 @@ summary:focus-visible {
 }
 
 .pass-btn--primary {
-  background-color: var(--ink);
-  color: var(--paper);
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper-raised);
 }
 
 .pass-btn--primary:hover:not(:disabled) {
   background-color: var(--paper);
-  color: var(--ink);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .pass-btn--google,
@@ -2093,13 +2173,14 @@ summary:focus-visible {
 
 .pass-btn--google:hover:not(:disabled),
 .pass-btn--guest:hover:not(:disabled) {
-  background-color: var(--ink);
-  color: var(--paper);
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper-raised);
 }
 
 .pass-link-btn {
   flex-shrink: 0;
-  border: 2px solid var(--ink);
+  border: 2px solid var(--rule);
   background-color: var(--paper);
   color: var(--ink);
   padding: 8px 12px;
@@ -2114,8 +2195,9 @@ summary:focus-visible {
 }
 
 .pass-link-btn:hover:not(:disabled) {
-  background-color: var(--ink);
-  color: var(--paper);
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper-raised);
 }
 
 .pass-link-btn:active:not(:disabled) {
@@ -2171,8 +2253,8 @@ summary:focus-visible {
 }
 
 .pass-tab.is-active {
-  background-color: var(--ink);
-  color: var(--paper);
+  background-color: var(--accent);
+  color: var(--paper-raised);
 }
 
 .pass-tab:active:not(:disabled) {
@@ -2214,7 +2296,7 @@ summary:focus-visible {
 
 .pass-error {
   border: 2px solid var(--sabotage);
-  background-color: rgba(193, 18, 31, 0.08);
+  background-color: rgba(166, 27, 18, 0.09);
   color: var(--sabotage);
   padding: 8px 10px;
   font-family: var(--font-mono);
@@ -2263,7 +2345,7 @@ summary:focus-visible {
   color: var(--verified);
   border: 2px solid var(--verified);
   padding: 10px 16px;
-  background-color: rgba(245, 239, 227, 0.88);
+  background-color: rgba(238, 246, 226, 0.92);
   transform: rotate(-7deg);
   animation: cleared-stamp-drop 140ms ease-out forwards;
 }

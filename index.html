@@ -112,6 +112,14 @@
 
             <section id="solution-reveal" class="reveal-panel" aria-label="Declassified findings" hidden>
               <h2 id="reveal-title" class="reveal-title">Declassified Planted Bugs</h2>
+              <div id="solve-summary" class="solve-summary" hidden>
+                <div class="solve-metrics" aria-label="Solve statistics">
+                  <span class="solve-metric">TIME <strong id="solve-time-value">00:00</strong></span>
+                  <span class="solve-metric">BEST (<span id="solve-best-diff">NORMAL</span>) <strong id="solve-best-value">00:00</strong></span>
+                  <span class="solve-metric">STREAK <strong id="solve-streak-value">0</strong></span>
+                </div>
+                <button type="button" id="next-case-btn" class="next-case-btn">Next case</button>
+              </div>
               <ul id="revealed-bugs-list" class="bugs-list"></ul>
               <details class="original-details">
                 <summary>INSPECT ORIGINAL SOURCE</summary>
@@ -249,19 +257,20 @@
             <button type="button" id="auth-google-btn" class="pass-btn pass-btn--google">
               <svg class="google-mark" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
                 <path
-                  fill="#14120E"
+                  fill="currentColor"
                   d="M21.8 12.23c0-.72-.06-1.41-.18-2.08H12v3.94h5.49a4.7 4.7 0 0 1-2.04 3.08v2.56h3.3c1.93-1.78 3.05-4.4 3.05-7.5z"
                 />
                 <path
-                  fill="#14120E"
+                  fill="currentColor"
                   d="M12 22c2.75 0 5.06-.91 6.75-2.47l-3.3-2.56c-.91.61-2.08.97-3.45.97-2.65 0-4.9-1.79-5.7-4.2H2.89v2.64A10 10 0 0 0 12 22z"
                 />
                 <path
-                  fill="#6B6357"
+                  fill="currentColor"
+                  fill-opacity="0.72"
                   d="M6.3 13.74A6 6 0 0 1 5.99 12c0-.6.11-1.19.31-1.74V7.62H2.89A10 10 0 0 0 1.99 12c0 1.61.39 3.13 1.09 4.38l3.22-2.64z"
                 />
                 <path
-                  fill="#C1121F"
+                  fill="currentColor"
                   d="M12 6.06c1.5 0 2.84.52 3.9 1.53l2.92-2.92C17.05 3.02 14.75 2 12 2a10 10 0 0 0-9.11 5.62l3.41 2.64c.8-2.41 3.05-4.2 5.7-4.2z"
                 />
               </svg>

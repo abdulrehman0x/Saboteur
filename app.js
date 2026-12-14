@@ -20,6 +20,9 @@ import {
   getCleanSourceForAction,
   shouldHideInputsBox,
   formatHiddenSummary,
+  normalizeDifficulty,
+  recordSolvedRoundStats,
+  resetStreakStats,
 } from './app-utils.js';
 
 const els = {
@@ -51,6 +54,12 @@ const els = {
   hiddenSummary: document.getElementById('hidden-summary'),
   solutionReveal: document.getElementById('solution-reveal'),
   revealTitle: document.getElementById('reveal-title'),
+  solveSummary: document.getElementById('solve-summary'),
+  solveTimeValue: document.getElementById('solve-time-value'),
+  solveBestDiff: document.getElementById('solve-best-diff'),
+  solveBestValue: document.getElementById('solve-best-value'),
+  solveStreakValue: document.getElementById('solve-streak-value'),
+  nextCaseBtn: document.getElementById('next-case-btn'),
   revealedBugsList: document.getElementById('revealed-bugs-list'),
   revealedOriginalCode: document.getElementById('revealed-original-code'),
   summaryCount: document.getElementById('summary-count'),
@@ -270,6 +279,9 @@ function updateButtons() {
   }
   if (els.pyodideRetryBtn) {
     els.pyodideRetryBtn.disabled = isOperationInFlight;
+  }
+  if (els.nextCaseBtn) {
+    els.nextCaseBtn.disabled = isOperationInFlight || !getAdapter().isReady();
   }
   if (els.inputsBlock) {
     els.inputsBlock.hidden = shouldHideInputsBox(activeRound);
@@ -683,6 +695,27 @@ function revealSolution() {
     }
   }
 
+  if (els.solveSummary) {
+    if (activeRound.solved && activeRound.solveStats) {
+      const { timeTaken, bestTime, streak, difficulty } = activeRound.solveStats;
+      if (els.solveTimeValue) {
+        els.solveTimeValue.textContent = formatElapsed(timeTaken);
+      }
+      if (els.solveBestDiff) {
+        els.solveBestDiff.textContent = normalizeDifficulty(difficulty).toUpperCase();
+      }
+      if (els.solveBestValue) {
+        els.solveBestValue.textContent = formatElapsed(bestTime);
+      }
+      if (els.solveStreakValue) {
+        els.solveStreakValue.textContent = String(streak);
+      }
+      els.solveSummary.hidden = false;
+    } else {
+      els.solveSummary.hidden = true;
+    }
+  }
+
   const cards = [];
   for (const bug of activeRound.bugs) {
     const li = document.createElement('li');
@@ -771,6 +804,9 @@ function hideSolution() {
   clearElement(els.revealedBugsList);
   els.revealedOriginalCode.textContent = '';
   els.solutionReveal.hidden = true;
+  if (els.solveSummary) {
+    els.solveSummary.hidden = true;
+  }
   if (els.solutionReveal) {
     delete els.solutionReveal.dataset.tone;
   }
@@ -1200,6 +1236,7 @@ async function handleBreakCodeClick() {
 
     activeRound = {
       language: lang,
+      difficulty: normalizeDifficulty(res.difficulty || els.difficultySelect.value),
       sourceEngine: res.source_engine || 'rules',
       seed: Number.isInteger(res.seed) ? res.seed : seed,
       originalSource: res.original_source,
@@ -1210,6 +1247,7 @@ async function handleBreakCodeClick() {
       hiddenInputs: res.hidden_inputs,
       solved: false,
       givenUp: false,
+      solveStats: null,
     };
 
     startRoundTimer();
@@ -1392,9 +1430,16 @@ async function handleRunTestsClick() {
     const passedChecks = plan.passedCount + res.hidden_passed;
 
     if (res.passed_all) {
+      const wasAlreadySolved = Boolean(activeRound.solved);
       activeRound.solved = true;
       hideHint();
-      stopRoundTimer();
+      if (!wasAlreadySolved) {
+        stopRoundTimer();
+        activeRound.solveStats = recordSolvedRoundStats(
+          activeRound.difficulty || els.difficultySelect.value,
+          roundElapsedSec
+        );
+      }
       setStatusPill('VERIFIED');
       els.roundSummary.textContent = `VERIFIED CLEAN · ${formatElapsed(roundElapsedSec)}`;
       updateSummaryBar(totalChecks, totalChecks, 'verified');
@@ -1561,12 +1606,25 @@ function loadCaseFromUrlHash() {
   return true;
 }
 
+function handleNextCaseClick() {
+  if (isOperationInFlight || !activeRound || !activeRound.solved) {
+    return;
+  }
+  animatePhysicalKeyPress(els.nextCaseBtn);
+  if (els.seedInput) {
+    els.seedInput.value = '';
+  }
+  handleBreakCodeClick();
+}
+
 function handleGiveUpClick() {
   if (!activeRound || activeRound.solved || activeRound.givenUp || isOperationInFlight) {
     return;
   }
   operationEpoch += 1;
   activeRound.givenUp = true;
+  activeRound.solveStats = null;
+  resetStreakStats();
   hideHint();
   stopRoundTimer();
   clearPanelStamp();
@@ -1614,6 +1672,7 @@ els.copyLinkBtn?.addEventListener('click', handleCopyCaseLinkClick);
 els.newSessionBtn.addEventListener('click', startNewSession);
 els.sampleBtn.addEventListener('click', loadSampleForLanguage);
 els.giveUpBtn?.addEventListener('click', handleGiveUpClick);
+els.nextCaseBtn?.addEventListener('click', handleNextCaseClick);
 els.hintBtn?.addEventListener('click', handleHintClick);
 els.pyodideRetryBtn?.addEventListener('click', () => {
   animatePhysicalKeyPress(els.pyodideRetryBtn);
