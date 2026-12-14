@@ -158,10 +158,10 @@ const SUSPECT_LINES = [
 
 const gate = document.getElementById('onboarding-gate');
 const appShell = document.getElementById('app-shell');
-const crimeBg = document.getElementById('crime-scene-bg');
 const paperLayer = document.getElementById('scene-paper-layer');
 const lensLayer = document.getElementById('scene-lens-layer');
-const hitLayer = document.getElementById('scene-hit-layer');
+const exhibitPaperCard = document.getElementById('exhibit-paper-card');
+const exhibitPaperRows = document.getElementById('exhibit-paper-rows');
 const clueStatus = document.getElementById('crime-clue-status');
 const sceneStampSlot = document.getElementById('scene-stamp-slot');
 
@@ -182,6 +182,8 @@ const authOfflineNote = document.getElementById('auth-offline-note');
 const authGuestBtn = document.getElementById('auth-guest-btn');
 const passClearedSlot = document.getElementById('pass-cleared-slot');
 
+let lensClueStatus = null;
+let lensForegroundGrid = null;
 let authMode = 'signin';
 let firebaseAuth = null;
 let firebaseHelpers = null;
@@ -226,48 +228,32 @@ function playTone(freqHz, durationSec, peakGain = 0.08) {
 }
 
 function setLensPositionPx(x, y) {
-  if (!crimeBg) return;
-  crimeBg.style.setProperty('--lens-x', `${Math.round(x)}px`);
-  crimeBg.style.setProperty('--lens-y', `${Math.round(y)}px`);
+  if (!gate) return;
+  gate.style.setProperty('--lens-x', `${Math.round(x)}px`);
+  gate.style.setProperty('--lens-y', `${Math.round(y)}px`);
 }
 
 function focusLensOnElement(el) {
-  if (!crimeBg || !el) return;
-  const bgRect = crimeBg.getBoundingClientRect();
+  if (!gate || !el) return;
+  const gateRect = gate.getBoundingClientRect();
   const rect = el.getBoundingClientRect();
-  if (!bgRect.width || !rect.width) return;
-  const cx = rect.left - bgRect.left + Math.min(rect.width * 0.45, 220);
-  const cy = rect.top - bgRect.top + rect.height / 2;
+  if (!gateRect.width || !rect.width) return;
+  const cx = rect.left - gateRect.left + Math.min(rect.width * 0.45, 220);
+  const cy = rect.top - gateRect.top + rect.height / 2;
   setLensPositionPx(cx, cy);
 }
 
-function syncSuspectBoxPosition() {
-  if (!crimeBg || !gate) return;
-  const hero = gate.querySelector('.onboarding-hero');
-  if (!hero) return;
-  const bgRect = crimeBg.getBoundingClientRect();
-  const heroRect = hero.getBoundingClientRect();
-  if (!bgRect.width || !heroRect.height) return;
-  const topPx = Math.max(216, Math.round(heroRect.bottom - bgRect.top + 18));
-  crimeBg.style.setProperty('--suspect-top', `${topPx}px`);
-}
-
 function parkLensOnSabotage() {
-  const targetHit = hitLayer?.querySelector('[data-sabotaged="true"]');
+  const targetHit = exhibitPaperRows?.querySelector('[data-sabotaged="true"]');
   if (targetHit) {
     focusLensOnElement(targetHit);
-  } else if (crimeBg) {
-    const rect = crimeBg.getBoundingClientRect();
+  } else if (gate) {
+    const rect = gate.getBoundingClientRect();
     setLensPositionPx(rect.width * 0.28 || 320, rect.height * 0.56 || 420);
   }
 }
 
-function buildSceneLayer(container, interactiveHighlight) {
-  if (!container) return;
-
-  const canvas = document.createElement('div');
-  canvas.className = 'scene-canvas';
-
+function buildBackdropGrid(highlighted) {
   const backdrop = document.createElement('div');
   backdrop.className = 'scene-backdrop-grid';
 
@@ -289,7 +275,7 @@ function buildSceneLayer(container, interactiveHighlight) {
       ln.textContent = entry.ln;
 
       const txt = document.createElement('span');
-      if (interactiveHighlight && entry.cls) {
+      if (highlighted && entry.cls) {
         txt.className = entry.cls;
       }
       txt.textContent = entry.text;
@@ -301,8 +287,122 @@ function buildSceneLayer(container, interactiveHighlight) {
     backdrop.appendChild(col);
   });
 
+  return backdrop;
+}
+
+function buildPaperBackdrop() {
+  if (!paperLayer) return;
+  const canvas = document.createElement('div');
+  canvas.className = 'scene-canvas';
+  canvas.appendChild(buildBackdropGrid(false));
+  paperLayer.replaceChildren(canvas);
+}
+
+function createCodeRowContent(line, highlighted) {
+  const left = document.createElement('div');
+  left.className = 'scene-code-left';
+
+  const ln = document.createElement('span');
+  ln.className = 'scene-ln';
+  ln.textContent = line.ln;
+
+  const code = document.createElement('span');
+  code.className = 'scene-code-text';
+  if (highlighted) {
+    line.tokens.forEach((tok) => {
+      if (tok.cls) {
+        const span = document.createElement('span');
+        span.className = tok.cls;
+        span.textContent = tok.text;
+        code.appendChild(span);
+      } else {
+        code.appendChild(document.createTextNode(tok.text));
+      }
+    });
+  } else {
+    code.textContent = line.raw;
+  }
+
+  left.append(ln, code);
+
+  const note = document.createElement('span');
+  note.className = 'scene-examiner-note';
+  note.textContent = line.note;
+
+  return [left, note];
+}
+
+function buildExhibitPaperRows() {
+  if (!exhibitPaperRows) return;
+  const buttons = SUSPECT_LINES.map((line) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'crime-line-hit scene-code-row';
+    btn.dataset.ln = line.ln;
+    btn.dataset.sabotaged = line.sabotaged ? 'true' : 'false';
+    btn.setAttribute('aria-label', `Inspect line ${line.ln}: ${line.raw.trim()}`);
+    btn.append(...createCodeRowContent(line, false));
+
+    btn.addEventListener('focus', () => {
+      pointerActive = true;
+      lastPointerTime = performance.now();
+      focusLensOnElement(btn);
+      lensLayer
+        ?.querySelector(`.scene-code-row[data-ln="${line.ln}"]`)
+        ?.classList.add('is-focused-row');
+    });
+    btn.addEventListener('blur', () => {
+      lensLayer
+        ?.querySelector(`.scene-code-row[data-ln="${line.ln}"]`)
+        ?.classList.remove('is-focused-row');
+    });
+
+    btn.addEventListener('click', () => handleLineInspect(line, btn));
+    return btn;
+  });
+
+  exhibitPaperRows.replaceChildren(...buttons);
+}
+
+function buildLensLayer() {
+  if (!lensLayer) return;
+
+  const canvas = document.createElement('div');
+  canvas.className = 'scene-canvas';
+  canvas.appendChild(buildBackdropGrid(true));
+
+  const fgMirror = document.createElement('div');
+  fgMirror.className = 'onboarding-foreground lens-foreground-grid';
+
+  const leftMirror = document.createElement('div');
+  leftMirror.className = 'onboarding-left';
+
+  const heroMirror = document.createElement('div');
+  heroMirror.className = 'onboarding-hero onboarding-hero--lens';
+
+  const kicker = document.createElement('p');
+  kicker.className = 'onboarding-kicker';
+  kicker.textContent = 'EVIDENCE FILE // SABOTEUR LAB';
+
+  const headline = document.createElement('h2');
+  headline.className = 'onboarding-headline';
+  headline.textContent = 'Someone tampered with your code.';
+
+  const sub = document.createElement('p');
+  sub.className = 'onboarding-sub';
+  sub.textContent = 'Find the sabotaged line.';
+
+  const clueMirror = document.createElement('p');
+  clueMirror.className = 'crime-clue-status';
+  clueMirror.textContent =
+    clueStatus?.textContent?.trim() ||
+    'SWEEP MAGNIFIER OVER THE CODE · CLICK OR TAB TO THE SABOTAGED LINE';
+  lensClueStatus = clueMirror;
+
+  heroMirror.append(kicker, headline, sub, clueMirror);
+
   const suspectBox = document.createElement('div');
-  suspectBox.className = 'scene-suspect-box';
+  suspectBox.className = 'scene-suspect-box scene-suspect-box--lens';
 
   const suspectHeader = document.createElement('div');
   suspectHeader.className = 'scene-suspect-header';
@@ -318,80 +418,20 @@ function buildSceneLayer(container, interactiveHighlight) {
     if (line.sabotaged) {
       row.classList.add('is-sabotaged-line');
     }
-
-    const left = document.createElement('div');
-    left.className = 'scene-code-left';
-
-    const ln = document.createElement('span');
-    ln.className = 'scene-ln';
-    ln.textContent = line.ln;
-
-    const code = document.createElement('span');
-    code.className = 'scene-code-text';
-    if (interactiveHighlight) {
-      line.tokens.forEach((tok) => {
-        if (tok.cls) {
-          const span = document.createElement('span');
-          span.className = tok.cls;
-          span.textContent = tok.text;
-          code.appendChild(span);
-        } else {
-          code.appendChild(document.createTextNode(tok.text));
-        }
-      });
-    } else {
-      code.textContent = line.raw;
-    }
-
-    left.append(ln, code);
-
-    const note = document.createElement('span');
-    note.className = 'scene-examiner-note';
-    note.textContent = line.note;
-
-    row.append(left, note);
+    row.append(...createCodeRowContent(line, true));
     suspectRows.appendChild(row);
   });
 
   suspectBox.append(suspectHeader, suspectRows);
-  canvas.append(backdrop, suspectBox);
-  container.replaceChildren(canvas);
-}
+  leftMirror.append(heroMirror, suspectBox);
 
-function buildHitLayer() {
-  if (!hitLayer) return;
+  const rightSpacer = document.createElement('div');
+  rightSpacer.className = 'lens-pass-spacer';
 
-  const box = document.createElement('div');
-  box.className = 'scene-hit-box';
-
-  const spacer = document.createElement('div');
-  spacer.className = 'scene-hit-header-spacer';
-  spacer.setAttribute('aria-hidden', 'true');
-  spacer.textContent = 'EXHIBIT A // SRC / user_function.py — INSPECT BOUNDARY LOGIC';
-
-  const rows = document.createElement('div');
-  rows.className = 'scene-hit-rows';
-
-  SUSPECT_LINES.forEach((line) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'crime-line-hit';
-    btn.dataset.ln = line.ln;
-    btn.dataset.sabotaged = line.sabotaged ? 'true' : 'false';
-    btn.setAttribute('aria-label', `Inspect line ${line.ln}: ${line.raw.trim()}`);
-
-    btn.addEventListener('focus', () => {
-      pointerActive = true;
-      lastPointerTime = performance.now();
-      focusLensOnElement(btn);
-    });
-
-    btn.addEventListener('click', () => handleLineInspect(line, btn));
-    rows.appendChild(btn);
-  });
-
-  box.append(spacer, rows);
-  hitLayer.replaceChildren(box);
+  fgMirror.append(leftMirror, rightSpacer);
+  lensForegroundGrid = fgMirror;
+  canvas.appendChild(fgMirror);
+  lensLayer.replaceChildren(canvas);
 }
 
 function slamCrimeVerifiedStamp() {
@@ -433,6 +473,14 @@ function slamCrimeVerifiedStamp() {
   }, 2400);
 }
 
+function setClueStatusText(text, tone) {
+  for (const el of [clueStatus, lensClueStatus]) {
+    if (!el) continue;
+    el.dataset.tone = tone;
+    el.textContent = text;
+  }
+}
+
 function handleLineInspect(line, btn) {
   focusLensOnElement(btn);
 
@@ -448,23 +496,30 @@ function handleLineInspect(line, btn) {
         note.textContent = '[VERIFIED] <= REJECTED ZERO';
       }
     });
-    if (clueStatus) {
-      clueStatus.dataset.tone = 'verified';
-      clueStatus.textContent =
-        'VERIFIED — LINE 03 SABOTAGE FOUND (<= REJECTS RATE 0). SIGN IN OR CONTINUE AS GUEST.';
-    }
+    setClueStatusText(
+      'VERIFIED — LINE 03 SABOTAGE FOUND (<= REJECTS RATE 0). SIGN IN OR CONTINUE AS GUEST.',
+      'verified'
+    );
     slamCrimeVerifiedStamp();
     return;
   }
 
-  if (!sceneVerified && clueStatus) {
-    clueStatus.dataset.tone = 'sabotage';
-    clueStatus.textContent = `LINE ${line.ln} CLEAN — KEEP INSPECTING THE CONDITIONAL BOUNDARY.`;
+  if (!sceneVerified) {
+    setClueStatusText(
+      `LINE ${line.ln} CLEAN — KEEP INSPECTING THE CONDITIONAL BOUNDARY.`,
+      'sabotage'
+    );
   }
 }
 
+function syncScrollOffset() {
+  if (!lensForegroundGrid || !gate) return;
+  const scrollY = gate.scrollTop || 0;
+  lensForegroundGrid.style.transform = scrollY > 0 ? `translateY(${-scrollY}px)` : '';
+}
+
 function startLensLoop() {
-  if (!crimeBg) return;
+  if (!gate) return;
 
   if (prefersReducedMotion()) {
     parkLensOnSabotage();
@@ -482,14 +537,14 @@ function startLensLoop() {
     const idleMs = now - lastPointerTime;
     const isTouchLike = window.matchMedia && window.matchMedia('(hover: none)').matches;
     if (!pointerActive || isTouchLike || idleMs > 4200) {
-      const box = hitLayer?.querySelector('.scene-hit-box')?.getBoundingClientRect();
-      const bgRect = crimeBg.getBoundingClientRect();
-      if (box && bgRect.width && bgRect.height) {
+      const box = exhibitPaperCard?.getBoundingClientRect();
+      const gateRect = gate.getBoundingClientRect();
+      if (box && gateRect.width && gateRect.height) {
         const t = (now - start) * 0.00055;
-        const centerX = box.left - bgRect.left + box.width * 0.46;
-        const centerY = box.top - bgRect.top + box.height * 0.56;
+        const centerX = box.left - gateRect.left + box.width * 0.46;
+        const centerY = box.top - gateRect.top + box.height * 0.56;
         const ampX = Math.max(85, Math.min(180, box.width * 0.34));
-        const ampY = Math.max(45, Math.min(82, box.height * 0.34));
+        const ampY = Math.max(45, Math.min(92, box.height * 0.38));
         const x = centerX + Math.sin(t * 1.15) * ampX;
         const y = centerY + Math.sin(t * 1.9 + 0.7) * ampY;
         setLensPositionPx(x, y);
@@ -503,13 +558,13 @@ function startLensLoop() {
 }
 
 function wireLensPointer() {
-  if (!gate || !crimeBg) return;
+  if (!gate) return;
 
   gate.addEventListener('pointermove', (e) => {
     if (e.pointerType === 'touch') return;
     pointerActive = true;
     lastPointerTime = performance.now();
-    const rect = crimeBg.getBoundingClientRect();
+    const rect = gate.getBoundingClientRect();
     setLensPositionPx(e.clientX - rect.left, e.clientY - rect.top);
   });
 
@@ -517,8 +572,10 @@ function wireLensPointer() {
     pointerActive = false;
   });
 
+  gate.addEventListener('scroll', syncScrollOffset, { passive: true });
+
   window.addEventListener('resize', () => {
-    syncSuspectBoxPosition();
+    syncScrollOffset();
     if (prefersReducedMotion()) {
       parkLensOnSabotage();
     }
@@ -850,13 +907,11 @@ function wireAuthEvents() {
 function initOnboarding() {
   if (!gate) return;
 
-  buildSceneLayer(paperLayer, false);
-  buildSceneLayer(lensLayer, true);
-  buildHitLayer();
-  syncSuspectBoxPosition();
+  buildPaperBackdrop();
+  buildExhibitPaperRows();
+  buildLensLayer();
   if (document.fonts && typeof document.fonts.ready?.then === 'function') {
     document.fonts.ready.then(() => {
-      syncSuspectBoxPosition();
       if (prefersReducedMotion()) {
         parkLensOnSabotage();
       }

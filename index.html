@@ -202,22 +202,24 @@
     </div>
 
     <section id="onboarding-gate" class="onboarding-gate" aria-label="Case intake and sign in">
-      <div id="crime-scene-bg" class="crime-scene-bg">
-        <div id="scene-paper-layer" class="scene-layer scene-paper-layer" aria-hidden="true"></div>
-        <div id="scene-lens-layer" class="scene-layer scene-lens-layer" aria-hidden="true"></div>
-        <div id="scene-hit-layer" class="scene-hit-layer" aria-label="Inspectable code lines"></div>
-        <div id="lens-reticle" class="lens-reticle" aria-hidden="true"></div>
-      </div>
+      <div id="scene-paper-layer" class="scene-layer scene-paper-layer" aria-hidden="true"></div>
 
       <div class="onboarding-foreground">
         <div class="onboarding-left">
-          <div class="onboarding-hero">
+          <div id="onboarding-hero" class="onboarding-hero">
             <p class="onboarding-kicker">EVIDENCE FILE // SABOTEUR LAB</p>
             <h2 class="onboarding-headline">Someone tampered with your code.</h2>
             <p class="onboarding-sub">Find the sabotaged line.</p>
             <p id="crime-clue-status" class="crime-clue-status" aria-live="polite">
               SWEEP MAGNIFIER OVER THE CODE · CLICK OR TAB TO THE SABOTAGED LINE
             </p>
+          </div>
+
+          <div id="exhibit-paper-card" class="scene-suspect-box">
+            <div class="scene-suspect-header">
+              EXHIBIT A // SRC / user_function.py — INSPECT BOUNDARY LOGIC
+            </div>
+            <div id="exhibit-paper-rows" class="scene-suspect-rows" role="group" aria-label="Inspectable code lines"></div>
           </div>
         </div>
 
@@ -331,6 +333,8 @@
         </aside>
       </div>
 
+      <div id="scene-lens-layer" class="scene-layer scene-lens-layer" aria-hidden="true"></div>
+      <div id="lens-reticle" class="lens-reticle" aria-hidden="true"></div>
       <div id="scene-stamp-slot" class="scene-stamp-slot" aria-hidden="true"></div>
     </section>
 

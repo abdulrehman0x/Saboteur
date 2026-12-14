@@ -354,3 +354,43 @@ export function decodeCasePayload(hashStr) {
     inputs: typeof parsed.inputs === 'string' ? parsed.inputs : '',
   };
 }
+
+export const SABOTAGE_STAMP_TIMINGS = {
+  shakeStartMs: 120,
+  watermarkStartMs: 185,
+  afterimageStartMs: 2100,
+  removeMs: 3200,
+};
+
+export function isRoundActive(round) {
+  return Boolean(round && !round.solved && !round.givenUp);
+}
+
+export function getBreakSourceCode(round, editorValue) {
+  if (isRoundActive(round)) {
+    return null;
+  }
+  if (round) {
+    return String(round.originalSource ?? '');
+  }
+  return String(editorValue ?? '');
+}
+
+export function getCleanSourceForAction(round, editorValue) {
+  if (round) {
+    return String(round.originalSource ?? '');
+  }
+  return String(editorValue ?? '');
+}
+
+export function shouldHideInputsBox(round) {
+  return isRoundActive(round);
+}
+
+export function formatHiddenSummary(hiddenCount) {
+  if (!Number.isInteger(hiddenCount) || hiddenCount <= 0) {
+    return '';
+  }
+  return `HIDDEN CHECKS HELD BACK: ${hiddenCount}`;
+}
+

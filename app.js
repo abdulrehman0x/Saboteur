@@ -14,6 +14,12 @@ import {
   formatBugCategoryHint,
   encodeCasePayload,
   decodeCasePayload,
+  SABOTAGE_STAMP_TIMINGS,
+  isRoundActive,
+  getBreakSourceCode,
+  getCleanSourceForAction,
+  shouldHideInputsBox,
+  formatHiddenSummary,
 } from './app-utils.js';
 
 const els = {
@@ -58,6 +64,7 @@ const els = {
   toastStack: document.getElementById('toast-stack'),
   pyodideRetryBtn: document.getElementById('pyodide-retry-btn'),
   srResultsLive: document.getElementById('sr-results-live'),
+  inputsBlock: document.querySelector('.evidence-inputs-block'),
 };
 
 const MAX_ANIMATED_ROWS = 24;
@@ -253,10 +260,9 @@ function updateSrcLabel(lang = currentLanguage()) {
 function updateButtons() {
   const readyLang = activeRound ? activeRound.language : currentLanguage();
   const langReady = getAdapter(readyLang).isReady();
-  const canHint = Boolean(
-    activeRound && !activeRound.solved && !activeRound.givenUp && activeRound.bugs?.length
-  );
-  els.breakCodeBtn.disabled = isOperationInFlight || !getAdapter().isReady();
+  const roundActive = isRoundActive(activeRound);
+  const canHint = Boolean(roundActive && activeRound.bugs?.length);
+  els.breakCodeBtn.disabled = isOperationInFlight || roundActive || !getAdapter().isReady();
   els.runTestsBtn.disabled = isOperationInFlight || !langReady;
   if (els.hintBtn) {
     els.hintBtn.hidden = !canHint;
@@ -264,6 +270,9 @@ function updateButtons() {
   }
   if (els.pyodideRetryBtn) {
     els.pyodideRetryBtn.disabled = isOperationInFlight;
+  }
+  if (els.inputsBlock) {
+    els.inputsBlock.hidden = shouldHideInputsBox(activeRound);
   }
 }
 
@@ -611,9 +620,12 @@ function updateTelemetry() {
     els.roundTimer.textContent = formatElapsed(roundElapsedSec);
   }
   if (els.giveUpBtn) {
-    const canGiveUp = Boolean(activeRound && !activeRound.solved && !activeRound.givenUp);
+    const canGiveUp = isRoundActive(activeRound);
     els.giveUpBtn.hidden = !canGiveUp;
     els.giveUpBtn.disabled = isOperationInFlight || !canGiveUp;
+  }
+  if (els.inputsBlock) {
+    els.inputsBlock.hidden = shouldHideInputsBox(activeRound);
   }
 }
 
@@ -1020,22 +1032,22 @@ function triggerSabotageStamp() {
   // Land at 120ms, then 60ms screen-shake on the whole right panel.
   scheduleStampTimer(() => {
     pane.classList.add('is-panel-shaking');
-  }, 120);
+  }, SABOTAGE_STAMP_TIMINGS.shakeStartMs);
 
   scheduleStampTimer(() => {
     pane.classList.remove('is-panel-shaking');
     stamp.classList.remove('is-dropping');
     stamp.classList.add('is-watermark');
-  }, 185);
+  }, SABOTAGE_STAMP_TIMINGS.watermarkStartMs);
 
-  // Fade to 0.15 watermark over 180ms and stay visible for 4 seconds, then leave 2s 1px grain outline.
+  // Fade watermark into brief grain afterimage and remove stamp completely within 4 seconds.
   scheduleStampTimer(() => {
     swapToGrainAfterimage(sizer, 'SABOTAGED', 'stamp-afterimage--sabotage');
-  }, 4365);
+  }, SABOTAGE_STAMP_TIMINGS.afterimageStartMs);
 
   scheduleStampTimer(() => {
     clearPanelStamp();
-  }, 6365);
+  }, SABOTAGE_STAMP_TIMINGS.removeMs);
 }
 
 function triggerVerifiedStamp() {
@@ -1083,12 +1095,27 @@ function triggerVerifiedStamp() {
 }
 
 async function handleBreakCodeClick() {
-  if (isOperationInFlight) {
+  if (isOperationInFlight || isRoundActive(activeRound)) {
     return;
   }
   const lang = currentLanguage();
   const adapter = getAdapter(lang);
   if (!adapter.isReady()) {
+    return;
+  }
+
+  const rawSeed = els.seedInput.value.trim();
+  const seed = rawSeed === '' ? null : Number.parseInt(rawSeed, 10);
+  if (rawSeed !== '' && Number.isNaN(seed)) {
+    setBanner(els.sabotageAlert, 'SABOTAGE HALTED — SEED MUST BE AN INTEGER.', 'sabotage');
+    showToast('SEED MUST BE AN INTEGER');
+    announceResults('Sabotage halted. Seed must be an integer.');
+    return;
+  }
+
+  const hadEndedRound = Boolean(activeRound);
+  const sourceCode = getBreakSourceCode(activeRound, codeEditor ? codeEditor.getValue() : '');
+  if (sourceCode === null) {
     return;
   }
 
@@ -1109,17 +1136,7 @@ async function handleBreakCodeClick() {
   hideSolution();
   hintIndex = 0;
 
-  const rawSeed = els.seedInput.value.trim();
-  const seed = rawSeed === '' ? null : Number.parseInt(rawSeed, 10);
-  if (rawSeed !== '' && Number.isNaN(seed)) {
-    setBanner(els.sabotageAlert, 'SABOTAGE HALTED — SEED MUST BE AN INTEGER.', 'sabotage');
-    showToast('SEED MUST BE AN INTEGER');
-    announceResults('Sabotage halted. Seed must be an integer.');
-    return;
-  }
-
   const apiKey = preferRuleEngineForSharedCase ? '' : els.apiKeyInput.value.trim();
-  const sourceCode = codeEditor ? codeEditor.getValue() : '';
   const epoch = operationEpoch;
 
   isOperationInFlight = true;
@@ -1151,7 +1168,11 @@ async function handleBreakCodeClick() {
       activeRound = null;
       resetRoundTimer();
       setStatusPill('IDLE');
-      renderPendingRunsFromInputs();
+      if (hadEndedRound) {
+        codeEditor?.setValue(sourceCode);
+      }
+      renderPendingRunsFromInputs(sourceCode);
+      els.hiddenSummary.textContent = '';
       els.hiddenSummary.hidden = true;
       els.roundSummary.textContent = 'SABOTAGE HALTED';
       renderSabotageFailure(res);
@@ -1213,11 +1234,9 @@ async function handleBreakCodeClick() {
       `Sabotage active. ${res.bug_count} bug${res.bug_count > 1 ? 's' : ''} planted. ${plan.passedCount} of ${plan.totalCount} checks passing.`
     );
 
-    els.hiddenSummary.textContent =
-      res.hidden_inputs.length > 0
-        ? `HIDDEN CHECKS HELD BACK: ${res.hidden_inputs.length}`
-        : 'HIDDEN CHECKS HELD BACK: 0 (ADD 3+ STDIN BLOCKS SEPARATED BY --- TO ENABLE HIDDEN CHECKS)';
-    els.hiddenSummary.hidden = false;
+    const hiddenText = formatHiddenSummary(res.hidden_inputs.length);
+    els.hiddenSummary.textContent = hiddenText;
+    els.hiddenSummary.hidden = !hiddenText;
 
     // Never mark, highlight, or scroll to sabotaged lines before solving.
     codeEditor?.setValue(res.mutated_source);
@@ -1236,9 +1255,11 @@ async function handleBreakCodeClick() {
     setBanner(els.sabotageAlert, `SABOTAGE HALTED — ${msg}`, 'sabotage');
     announceResults(`Sabotage halted. ${msg}`);
   } finally {
-    isOperationInFlight = false;
-    updateTelemetry();
-    updateButtons();
+    if (epoch === operationEpoch) {
+      isOperationInFlight = false;
+      updateTelemetry();
+      updateButtons();
+    }
   }
 }
 
@@ -1403,13 +1424,16 @@ async function handleRunTestsClick() {
     setBanner(els.checkFeedback, `RUNTIME HALTED — ${msg}`, 'sabotage');
     announceResults(`Runtime halted. ${msg}`);
   } finally {
-    isOperationInFlight = false;
-    updateButtons();
+    if (epoch === operationEpoch) {
+      isOperationInFlight = false;
+      updateButtons();
+    }
   }
 }
 
 function loadSampleForLanguage() {
   operationEpoch += 1;
+  isOperationInFlight = false;
   preferRuleEngineForSharedCase = false;
   const lang = currentLanguage();
   const sample = DEMO_SAMPLES[lang];
@@ -1425,6 +1449,7 @@ function loadSampleForLanguage() {
 
 function startNewSession() {
   operationEpoch += 1;
+  isOperationInFlight = false;
   preferRuleEngineForSharedCase = false;
   sessionNumber += 1;
   const lang = currentLanguage();
@@ -1462,9 +1487,10 @@ async function handleCopyCaseLinkClick() {
     els.seedInput.value = String(seed);
   }
 
-  const source = activeRound
-    ? String(activeRound.originalSource ?? '')
-    : String(codeEditor ? codeEditor.getValue() : '');
+  const source = getCleanSourceForAction(
+    activeRound,
+    codeEditor ? codeEditor.getValue() : ''
+  );
   const inputs = String(els.inputsInput.value ?? '');
 
   // Strictly omit apiKey from shared URLs so keys are never leaked.
@@ -1516,6 +1542,7 @@ function loadCaseFromUrlHash() {
   const inputs = typeof payload.inputs === 'string' ? payload.inputs : '';
 
   operationEpoch += 1;
+  isOperationInFlight = false;
   preferRuleEngineForSharedCase = true;
   els.languageSelect.value = lang;
   els.difficultySelect.value = difficulty;

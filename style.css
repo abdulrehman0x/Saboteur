@@ -1420,7 +1420,7 @@ summary:focus-visible {
   background-color: transparent;
   user-select: none;
   transform-origin: center center;
-  animation: afterimage-soaked-fade 2000ms linear forwards;
+  animation: afterimage-soaked-fade 1050ms linear forwards;
 }
 
 .stamp-afterimage::after {
@@ -1559,15 +1559,7 @@ summary:focus-visible {
   transition: transform 340ms cubic-bezier(0.22, 0.85, 0.25, 1), opacity 280ms ease 60ms;
 }
 
-/* Full-bleed edge-to-edge Crime Scene Background */
-.crime-scene-bg {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  overflow: hidden;
-  user-select: none;
-}
-
+/* Edge-to-edge Crime Scene Paper & Lens Layers */
 .scene-layer {
   position: absolute;
   inset: 0;
@@ -1576,14 +1568,16 @@ summary:focus-visible {
 }
 
 .scene-paper-layer {
+  z-index: 1;
   background-color: var(--paper);
-  color: rgba(20, 18, 14, 0.24);
+  color: rgba(20, 18, 14, 0.13);
 }
 
 .scene-lens-layer {
+  z-index: 7;
   background-color: var(--code-bg);
   color: var(--code-text);
-  clip-path: circle(var(--lens-r, 128px) at var(--lens-x, 32%) var(--lens-y, 62%));
+  clip-path: circle(var(--lens-r, 124px) at var(--lens-x, 32%) var(--lens-y, 62%));
   will-change: clip-path;
 }
 
@@ -1639,34 +1633,39 @@ summary:focus-visible {
   font-size: 11px;
 }
 
-/* Highlighted Suspect Block (pixel-aligned across Paper, Lens, and Hit Layers) */
+/* Solid paper Exhibit A card sitting directly below headline in left column */
 .scene-suspect-box {
-  position: absolute;
-  left: 44px;
-  top: var(--suspect-top, 296px);
-  width: min(740px, calc(100vw - 496px));
-  padding: 16px 18px;
-  border: 2px solid rgba(20, 18, 14, 0.24);
-  background-color: transparent;
+  position: relative;
+  z-index: 3;
+  pointer-events: auto;
+  width: 100%;
+  max-width: 740px;
+  padding: 14px 16px;
+  border: 2px solid var(--rule);
+  background-color: var(--paper-raised);
+  color: var(--ink);
 }
 
-.scene-lens-layer .scene-suspect-box {
+.scene-suspect-box--lens {
   border-color: var(--code-comment);
-  background-color: rgba(232, 224, 208, 0.03);
+  background-color: var(--code-bg);
+  color: var(--code-text);
+  pointer-events: none;
 }
 
 .scene-suspect-header {
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 11px;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   margin-bottom: 10px;
   padding-bottom: 8px;
-  border-bottom: 1px solid rgba(20, 18, 14, 0.18);
+  border-bottom: 2px solid var(--rule);
+  color: var(--ink-muted);
 }
 
-.scene-lens-layer .scene-suspect-header {
+.scene-suspect-box--lens .scene-suspect-header {
   color: var(--code-keyword);
   border-bottom-color: var(--code-comment);
 }
@@ -1681,13 +1680,35 @@ summary:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
+  width: 100%;
   min-height: 30px;
+  margin: 0;
   padding: 0 8px;
+  border: 0;
+  background-color: transparent;
+  text-align: left;
   font-family: var(--font-mono);
-  font-size: 14px;
+  font-weight: 500;
+  font-size: 13.5px;
   line-height: 1.5;
+  letter-spacing: normal;
   white-space: pre;
+}
+
+.crime-line-hit {
+  cursor: zoom-in;
+}
+
+.crime-line-hit:hover {
+  background-color: rgba(20, 18, 14, 0.06);
+  outline: 1px dashed rgba(20, 18, 14, 0.45);
+  outline-offset: -1px;
+}
+
+.crime-line-hit:focus-visible {
+  outline: 3px solid var(--hint);
+  outline-offset: -3px;
 }
 
 .scene-code-row.is-verified-row {
@@ -1697,19 +1718,22 @@ summary:focus-visible {
 .scene-code-left {
   display: flex;
   align-items: baseline;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
   overflow: hidden;
 }
 
 .scene-ln {
-  flex: 0 0 24px;
+  flex: 0 0 22px;
   text-align: right;
   font-size: 12px;
+  color: var(--ink-muted);
 }
 
 .scene-code-text {
   white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .scene-examiner-note {
@@ -1717,17 +1741,13 @@ summary:focus-visible {
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 11px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-/* Faint paper layer hides red examiner notes until revealed under the lens */
-.scene-paper-layer .scene-examiner-note {
+/* Faint paper card hides red examiner notes until revealed inside the lens */
+#exhibit-paper-card .scene-examiner-note {
   opacity: 0;
-}
-
-.scene-paper-layer .scene-ln {
-  color: rgba(20, 18, 14, 0.2);
 }
 
 /* Warm-black lens layer reveals syntax + red examiner notes */
@@ -1764,71 +1784,18 @@ summary:focus-visible {
 }
 
 .scene-lens-layer .scene-code-row.is-sabotaged-line {
-  background-color: rgba(193, 18, 31, 0.14);
+  background-color: rgba(193, 18, 31, 0.16);
 }
 
 .scene-lens-layer .scene-code-row.is-verified-row {
-  background-color: rgba(45, 106, 79, 0.22);
+  background-color: rgba(45, 106, 79, 0.24);
 }
 
 .scene-lens-layer .scene-code-row.is-verified-row .scene-examiner-note {
   color: var(--code-string);
 }
 
-/* Interactive transparent button layer matching .scene-suspect-box coordinates 1:1 */
-.scene-hit-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  pointer-events: none;
-}
-
-.scene-hit-box {
-  position: absolute;
-  left: 44px;
-  top: var(--suspect-top, 296px);
-  width: min(740px, calc(100vw - 496px));
-  padding: 16px 18px;
-  border: 2px solid transparent;
-  pointer-events: auto;
-}
-
-.scene-hit-header-spacer {
-  font-family: var(--font-mono);
-  font-weight: 700;
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  margin-bottom: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid transparent;
-  visibility: hidden;
-  user-select: none;
-}
-
-.scene-hit-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.crime-line-hit {
-  display: block;
-  width: 100%;
-  min-height: 30px;
-  padding: 0 8px;
-  border: 0;
-  background: transparent;
-  color: transparent;
-  text-align: left;
-  cursor: zoom-in;
-}
-
-.crime-line-hit:hover {
-  outline: 1px dashed rgba(20, 18, 14, 0.35);
-  outline-offset: -1px;
-}
-
-.crime-line-hit:focus-visible {
+.scene-lens-layer .scene-code-row.is-focused-row {
   outline: 3px solid var(--hint);
   outline-offset: -3px;
 }
@@ -1838,14 +1805,14 @@ summary:focus-visible {
   position: absolute;
   left: var(--lens-x, 32%);
   top: var(--lens-y, 62%);
-  width: calc(var(--lens-r, 128px) * 2);
-  height: calc(var(--lens-r, 128px) * 2);
-  margin-left: calc(var(--lens-r, 128px) * -1);
-  margin-top: calc(var(--lens-r, 128px) * -1);
+  width: calc(var(--lens-r, 124px) * 2);
+  height: calc(var(--lens-r, 124px) * 2);
+  margin-left: calc(var(--lens-r, 124px) * -1);
+  margin-top: calc(var(--lens-r, 124px) * -1);
   border-radius: 50%;
   border: 2px solid var(--ink);
   pointer-events: none;
-  z-index: 4;
+  z-index: 8;
 }
 
 .lens-reticle::before,
@@ -1872,16 +1839,25 @@ summary:focus-visible {
   transform: translateY(-50%);
 }
 
-/* Foreground Layer */
+/* Foreground Two-Column Grid — z-index stays auto so Access Pass sits above lens while Hero/Exhibit sit below lens */
 .onboarding-foreground {
   position: relative;
-  z-index: 6;
   height: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 396px;
-  gap: 36px;
+  gap: 32px;
   padding: 28px 44px;
-  align-items: start;
+  align-items: center;
+  pointer-events: none;
+}
+
+.lens-foreground-grid {
+  position: absolute;
+  inset: 0;
+}
+
+.lens-pass-spacer {
+  min-width: 0;
   pointer-events: none;
 }
 
@@ -1889,15 +1865,27 @@ summary:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
+  gap: 18px;
   min-width: 0;
 }
 
 .onboarding-hero {
+  position: relative;
+  z-index: 3;
   pointer-events: auto;
-  max-width: 720px;
+  width: 100%;
+  max-width: 740px;
   padding: 16px 20px;
   border: 2px solid var(--rule);
   background-color: var(--paper);
+}
+
+.onboarding-hero--lens {
+  pointer-events: none;
+  border-color: var(--code-comment);
+  background-color: var(--code-bg);
+  color: var(--code-text);
 }
 
 .onboarding-kicker {
@@ -1910,14 +1898,22 @@ summary:focus-visible {
   color: var(--ink-muted);
 }
 
+.onboarding-hero--lens .onboarding-kicker {
+  color: var(--code-keyword);
+}
+
 .onboarding-headline {
   margin: 0;
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: clamp(34px, 4.1vw, 56px);
-  line-height: 1.02;
+  font-size: clamp(32px, 3.8vw, 54px);
+  line-height: 1.03;
   letter-spacing: -0.025em;
   color: var(--ink);
+}
+
+.onboarding-hero--lens .onboarding-headline {
+  color: var(--code-text);
 }
 
 .onboarding-sub {
@@ -1927,6 +1923,10 @@ summary:focus-visible {
   font-size: 18px;
   line-height: 1.35;
   color: var(--ink);
+}
+
+.onboarding-hero--lens .onboarding-sub {
+  color: var(--code-text);
 }
 
 .crime-clue-status {
@@ -1942,21 +1942,31 @@ summary:focus-visible {
   color: var(--ink-muted);
 }
 
+.onboarding-hero--lens .crime-clue-status {
+  border-top-color: var(--code-comment);
+  color: var(--code-comment);
+}
+
 .crime-clue-status[data-tone='verified'] {
   color: var(--verified);
+}
+
+.onboarding-hero--lens .crime-clue-status[data-tone='verified'] {
+  color: var(--code-string);
 }
 
 .crime-clue-status[data-tone='sabotage'] {
   color: var(--sabotage);
 }
 
-/* Access Pass Card (right foreground) */
+/* Access Pass Card (right foreground, opaque above background code and lens) */
 .access-pass {
   pointer-events: auto;
   position: relative;
+  z-index: 12;
   align-self: center;
   width: 100%;
-  max-height: calc(100dvh - 48px);
+  max-height: calc(100dvh - 40px);
   overflow-y: auto;
   background-color: var(--paper-raised);
   border: 2px solid var(--rule);
@@ -2287,87 +2297,15 @@ summary:focus-visible {
   left: 0;
   right: 440px;
   pointer-events: none;
-  z-index: 25;
+  z-index: 15;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
 }
 
-@media (max-width: 1120px) {
-  .onboarding-foreground {
-    grid-template-columns: minmax(0, 1fr) 360px;
-    gap: 24px;
-    padding: 22px 24px;
-  }
-
-  .scene-suspect-box,
-  .scene-hit-box {
-    left: 24px;
-    width: min(680px, calc(100vw - 420px));
-  }
-
-  .scene-stamp-slot {
-    right: 384px;
-  }
-}
-
-@media (max-width: 960px) {
-  .onboarding-gate {
-    overflow-y: auto;
-  }
-
-  .scene-backdrop-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .scene-backdrop-col--right {
-    display: none;
-  }
-
-  .onboarding-foreground {
-    height: auto;
-    min-height: 100%;
-    grid-template-columns: 1fr;
-    gap: 230px;
-    padding: 20px 18px 32px;
-  }
-
-  .scene-suspect-box,
-  .scene-hit-box {
-    left: 18px;
-    right: 18px;
-    width: auto;
-    top: var(--suspect-top, 236px);
-  }
-
-  .scene-code-row {
-    font-size: 12px;
-  }
-
-  .scene-examiner-note {
-    display: none;
-  }
-
-  .scene-lens-layer .scene-examiner-note {
-    display: inline;
-  }
-
-  .access-pass {
-    max-width: 440px;
-    max-height: none;
-    margin: 0 auto;
-  }
-
-  .scene-stamp-slot {
-    right: 0;
-    align-items: flex-start;
-    padding-top: 240px;
-  }
-}
-
-/* 125% zoom / compact laptop heights (e.g. 1093x614) */
-@media (max-height: 680px) {
+/* Laptop / 1366x768 & 125% zoom (~1093x614 or 1536x864) — two clean columns with zero overlap */
+@media (max-width: 1220px), (max-height: 700px) {
   .app-shell {
     grid-template-rows: minmax(58px, auto) minmax(0, 1fr) 70px;
   }
@@ -2387,8 +2325,13 @@ summary:focus-visible {
   }
 
   .onboarding-foreground {
-    padding: 18px 28px;
-    gap: 24px;
+    grid-template-columns: minmax(0, 1fr) 356px;
+    padding: 16px 24px;
+    gap: 22px;
+  }
+
+  .onboarding-left {
+    gap: 12px;
   }
 
   .onboarding-hero {
@@ -2396,23 +2339,48 @@ summary:focus-visible {
   }
 
   .onboarding-headline {
-    font-size: clamp(28px, 3.6vw, 44px);
+    font-size: clamp(26px, 3.1vw, 42px);
   }
 
   .onboarding-sub {
     margin-top: 6px;
-    font-size: 16px;
+    font-size: 15px;
   }
 
   .crime-clue-status {
     margin-top: 8px;
     padding-top: 8px;
+    font-size: 11px;
+  }
+
+  .scene-suspect-box {
+    padding: 10px 14px;
+  }
+
+  .scene-suspect-header {
+    margin-bottom: 6px;
+    padding-bottom: 6px;
+    font-size: 10px;
+  }
+
+  .scene-suspect-rows {
+    gap: 3px;
+  }
+
+  .scene-code-row {
+    min-height: 25px;
+    font-size: 12px;
+    gap: 8px;
+  }
+
+  .scene-examiner-note {
+    font-size: 10px;
   }
 
   .access-pass {
-    padding: 26px 20px 16px;
+    padding: 24px 18px 14px;
     gap: 8px;
-    max-height: calc(100dvh - 36px);
+    max-height: calc(100dvh - 32px);
   }
 
   .pass-hole {
@@ -2438,16 +2406,55 @@ summary:focus-visible {
     padding: 6px 8px;
   }
 
-  .scene-suspect-box,
-  .scene-hit-box {
-    left: 28px;
-    padding: 12px 14px;
+  .scene-stamp-slot {
+    right: 380px;
+  }
+}
+
+@media (max-width: 860px) {
+  .onboarding-gate {
+    overflow-y: auto;
   }
 
-  .scene-code-row,
-  .crime-line-hit {
-    min-height: 26px;
-    font-size: 13px;
+  .scene-backdrop-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .scene-backdrop-col--right {
+    display: none;
+  }
+
+  .onboarding-foreground {
+    height: auto;
+    min-height: 100%;
+    grid-template-columns: 1fr;
+    gap: 20px;
+    padding: 20px 18px 32px;
+    align-items: start;
+  }
+
+  .scene-code-row {
+    font-size: 12px;
+  }
+
+  .scene-examiner-note {
+    display: none;
+  }
+
+  .scene-lens-layer .scene-examiner-note {
+    display: inline;
+  }
+
+  .access-pass {
+    max-width: 440px;
+    max-height: none;
+    margin: 0 auto;
+  }
+
+  .scene-stamp-slot {
+    right: 0;
+    align-items: flex-start;
+    padding-top: 180px;
   }
 }
 

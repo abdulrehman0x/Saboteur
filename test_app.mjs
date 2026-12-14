@@ -11,7 +11,15 @@ import {
   formatBugCategoryHint,
   encodeCasePayload,
   decodeCasePayload,
+  SABOTAGE_STAMP_TIMINGS,
+  isRoundActive,
+  getBreakSourceCode,
+  getCleanSourceForAction,
+  shouldHideInputsBox,
+  formatHiddenSummary,
 } from './app-utils.js';
+import * as acorn from 'acorn';
+import { createJavascriptAdapter } from './adapters/javascript.js';
 import { runBatchInWorker } from './js-worker.js';
 
 test('Python sample discount(price, rate) and 4 preview runs stay intact', () => {
@@ -144,8 +152,97 @@ console.log(Math.max(n, 5), leaked);`,
   );
 });
 
-test('index.html retains collapsed Case settings, category HINT, Copy Case Link, and clean UI invariants', () => {
+test('Re-sabotage prevention: Break My Code locks while active and always starts Round 2 from clean original', async () => {
+  const adapter = createJavascriptAdapter({
+    acornLoader: async () => acorn,
+    runBatchImpl: async (source, blocks, varNames) => runBatchInWorker(source, blocks, varNames),
+  });
+  const cleanOriginal = DEMO_SAMPLES.javascript.code;
+
+  // Round 1 from clean source
+  const r1 = await adapter.mutate({
+    source: getBreakSourceCode(null, cleanOriginal),
+    inputsText: '',
+    difficulty: 'easy',
+    seed: 1,
+    apiKey: '',
+  });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.bugs.length, 1);
+  assert.notEqual(r1.mutated_source, cleanOriginal);
+
+  const activeRound1 = {
+    originalSource: r1.original_source,
+    mutatedSource: r1.mutated_source,
+    bugs: r1.bugs,
+    solved: false,
+    givenUp: false,
+  };
+
+  // While active, Break My Code must be blocked and Copy Case Link must still use clean original.
+  assert.equal(isRoundActive(activeRound1), true);
+  assert.equal(getBreakSourceCode(activeRound1, r1.mutated_source), null);
+  assert.equal(getCleanSourceForAction(activeRound1, r1.mutated_source), cleanOriginal);
+
+  // Give up: editor buffer still holds r1.mutated_source, yet Break My Code must use cleanOriginal!
+  activeRound1.givenUp = true;
+  assert.equal(isRoundActive(activeRound1), false);
+  const sourceForRound2 = getBreakSourceCode(activeRound1, r1.mutated_source);
+  assert.equal(sourceForRound2, cleanOriginal);
+
+  // Start Round 2 at normal (2 bugs) — must mutate cleanOriginal, NOT r1.mutated_source.
+  const r2 = await adapter.mutate({
+    source: sourceForRound2,
+    inputsText: '',
+    difficulty: 'normal',
+    seed: 2,
+    apiKey: '',
+  });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.original_source, cleanOriginal);
+  assert.equal(r2.bugs.length, 2);
+
+  // Fixing back to cleanOriginal passes all Round 2 checks (0 residual Round 1 bugs).
+  const checkClean = await adapter.run({
+    candidateSource: cleanOriginal,
+    originalSource: r2.original_source,
+    visibleInputs: r2.visible_inputs,
+    hiddenInputs: r2.hidden_inputs,
+    compareMode: r2.compare_mode,
+  });
+  assert.equal(checkClean.ok, true);
+  assert.equal(checkClean.passed_all, true);
+
+  // After solved state, Round 3 also uses cleanOriginal; after New Session / Load Sample (null), uses new clean buffer.
+  const solvedRound = { ...activeRound1, givenUp: false, solved: true };
+  assert.equal(getBreakSourceCode(solvedRound, '// edited'), cleanOriginal);
+  assert.equal(getCleanSourceForAction(null, DEMO_SAMPLES.python.code), DEMO_SAMPLES.python.code);
+});
+
+test('Active round hides "hidden checks held back: 0" and test inputs box; restores box on solve/give-up', () => {
+  assert.equal(formatHiddenSummary(0), '');
+  assert.equal(formatHiddenSummary(-1), '');
+  assert.equal(formatHiddenSummary(null), '');
+  assert.equal(formatHiddenSummary(3), 'HIDDEN CHECKS HELD BACK: 3');
+
+  assert.equal(shouldHideInputsBox(null), false);
+  assert.equal(shouldHideInputsBox({ solved: false, givenUp: false }), true);
+  assert.equal(shouldHideInputsBox({ solved: true, givenUp: false }), false);
+  assert.equal(shouldHideInputsBox({ solved: false, givenUp: true }), false);
+});
+
+test('SABOTAGED stamp is completely cleared within 4 seconds', () => {
+  assert.ok(SABOTAGE_STAMP_TIMINGS.afterimageStartMs < SABOTAGE_STAMP_TIMINGS.removeMs);
+  assert.ok(SABOTAGE_STAMP_TIMINGS.removeMs <= 4000);
+  assert.ok(380 + SABOTAGE_STAMP_TIMINGS.removeMs <= 4000);
+});
+
+test('DOM and CSS retain onboarding two-column card layout, unobstructed lens, collapsed settings, and clean UI invariants', () => {
   const html = fs.readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+  const appJs = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+
+  // Lab controls & invariants
   assert.match(html, /<details class="case-settings">/);
   assert.doesNotMatch(html, /<details class="case-settings"[^>]*\bopen\b/);
   assert.match(html, /id="hint-btn"/);
@@ -154,4 +251,20 @@ test('index.html retains collapsed Case settings, category HINT, Copy Case Link,
   assert.match(html, /id="give-up-btn"/);
   assert.match(html, /id="sr-results-live"/);
   assert.doesNotMatch(html, /window\.alert/);
+
+  // Onboarding two-column in-flow exhibit below hero, opaque cards, lens above hero/exhibit
+  assert.match(html, /id="onboarding-hero"[^>]*>[\s\S]*id="exhibit-paper-card"/);
+  assert.doesNotMatch(html, /id="scene-hit-layer"/);
+  assert.match(css, /\.scene-paper-layer[\s\S]*z-index:\s*1;/);
+  assert.match(css, /\.onboarding-hero\s*\{[\s\S]*z-index:\s*3;[\s\S]*background-color:\s*var\(--paper\)/);
+  assert.match(css, /\.scene-suspect-box\s*\{[\s\S]*z-index:\s*3;[\s\S]*background-color:\s*var\(--paper-raised\)/);
+  assert.match(css, /\.scene-lens-layer\s*\{[\s\S]*z-index:\s*7;/);
+  assert.match(css, /\.lens-reticle\s*\{[\s\S]*z-index:\s*8;/);
+  assert.match(css, /\.access-pass\s*\{[\s\S]*z-index:\s*12;[\s\S]*background-color:\s*var\(--paper-raised\)/);
+  assert.match(css, /@media \(max-width:\s*1220px\),\s*\(max-height:\s*700px\)/);
+
+  // Wiring check in app.js
+  assert.match(appJs, /els\.inputsBlock\.hidden\s*=\s*shouldHideInputsBox\(activeRound\)/);
+  assert.match(appJs, /els\.breakCodeBtn\.disabled\s*=\s*isOperationInFlight\s*\|\|\s*roundActive/);
+  assert.match(appJs, /SABOTAGE_STAMP_TIMINGS\.removeMs/);
 });
