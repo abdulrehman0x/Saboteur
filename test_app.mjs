@@ -272,11 +272,11 @@ test('DOM and CSS retain balanced onboarding two-column layout without magnifyin
   assert.match(css, /--code-bg:\s*#1A1814;/);
   assert.match(css, /--electric:\s*#E07A00;/);
   assert.match(css, /\.onboarding-gate\s*\{[\s\S]*overflow-y:\s*auto;/);
-  assert.match(css, /\.onboarding-foreground\s*\{[\s\S]*max-width:\s*1280px;[\s\S]*margin:\s*auto;/);
+  assert.match(css, /\.onboarding-foreground\s*\{[\s\S]*grid-template-columns:\s*7fr 5fr;/);
   assert.match(css, /\.scene-paper-layer[\s\S]*z-index:\s*1;/);
   assert.match(css, /\.onboarding-hero\s*\{[\s\S]*z-index:\s*3;[\s\S]*background-color:\s*var\(--paper-raised\)/);
   assert.match(css, /\.scene-suspect-box\s*\{[\s\S]*z-index:\s*3;[\s\S]*background-color:\s*var\(--paper-raised\)/);
-  assert.match(css, /\.access-pass\s*\{[\s\S]*z-index:\s*12;[\s\S]*background-color:\s*var\(--paper-raised\)/);
+  assert.match(css, /\.access-pass\s*\{[\s\S]*z-index:\s*12;[\s\S]*justify-self:\s*end;[\s\S]*max-width:\s*448px;[\s\S]*background-color:\s*var\(--paper-raised\)/);
   assert.match(css, /@media \(max-width:\s*1220px\),\s*\(max-height:\s*700px\)/);
 
   // Five-screen workspace & Investigator Dossier wiring checks
