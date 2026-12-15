@@ -12,6 +12,9 @@ import {
   buildDisplayPlan,
   explainPlantedBug,
   formatBugCategoryHint,
+  formatBugKindTag,
+  getRankLabel,
+  extractCaseTitle,
   encodeCasePayload,
   decodeCasePayload,
   SABOTAGE_STAMP_TIMINGS,
@@ -21,22 +24,35 @@ import {
   shouldHideInputsBox,
   formatHiddenSummary,
   normalizeDifficulty,
+  loadSaboteurStats,
   recordSolvedRoundStats,
   resetStreakStats,
+  loadCaseHistory,
+  recordCaseHistoryEntry,
 } from './app-utils.js';
 
 const els = {
   statusPill: document.getElementById('status-pill'),
+  statusPillIcon: document.getElementById('status-pill-icon'),
+  statusPillText: document.getElementById('status-pill-text'),
   copyLinkBtn: document.getElementById('copy-link-btn'),
   newSessionBtn: document.getElementById('new-session-btn'),
   sampleBtn: document.getElementById('sample-btn'),
   srcLabel: document.getElementById('src-label'),
+  editorStatusTag: document.getElementById('editor-status-tag'),
   languageSelect: document.getElementById('language-select'),
   difficultySelect: document.getElementById('difficulty-select'),
   editorHost: document.getElementById('editor-host'),
   editorEmptyState: document.getElementById('editor-empty-state'),
+  evidenceStrip: document.getElementById('evidence-strip'),
+  evidenceLogTitle: document.getElementById('evidence-log-title'),
+  verifyLineBar: document.getElementById('verify-line-bar'),
+  runtimeDot: document.getElementById('runtime-dot'),
   runtimeStatus: document.getElementById('runtime-status'),
   sessionTimestamp: document.getElementById('session-timestamp'),
+  openHistoryBtn: document.getElementById('open-history-btn'),
+  streakBtnLabel: document.getElementById('streak-btn-label'),
+  bugsTelemetryItem: document.getElementById('bugs-telemetry-item'),
   bugsPlantedValue: document.getElementById('bugs-planted-value'),
   roundTimer: document.getElementById('round-timer'),
   giveUpBtn: document.getElementById('give-up-btn'),
@@ -48,7 +64,9 @@ const els = {
   checkFeedback: document.getElementById('check-feedback'),
   compilerErrorBox: document.getElementById('compiler-error-box'),
   hintBox: document.getElementById('hint-box'),
+  runsHeading: document.getElementById('runs-heading'),
   roundSummary: document.getElementById('round-summary'),
+  inlineStateStamp: document.getElementById('inline-state-stamp'),
   visibleResults: document.getElementById('visible-results'),
   evidenceEmptyState: document.getElementById('evidence-empty-state'),
   hiddenSummary: document.getElementById('hidden-summary'),
@@ -65,6 +83,7 @@ const els = {
   summaryCount: document.getElementById('summary-count'),
   summaryFill: document.getElementById('summary-fill'),
   shortcutHint: document.getElementById('shortcut-hint'),
+  breakShortcutHint: document.getElementById('break-shortcut-hint'),
   runTestsBtn: document.getElementById('run-tests-btn'),
   hintBtn: document.getElementById('hint-btn'),
   breakCodeBtn: document.getElementById('break-code-btn'),
@@ -74,6 +93,11 @@ const els = {
   pyodideRetryBtn: document.getElementById('pyodide-retry-btn'),
   srResultsLive: document.getElementById('sr-results-live'),
   inputsBlock: document.querySelector('.evidence-inputs-block'),
+  historyDrawer: document.getElementById('history-drawer'),
+  closeHistoryBtn: document.getElementById('close-history-btn'),
+  dossierStreakValue: document.getElementById('dossier-streak-value'),
+  dossierRankBadge: document.getElementById('dossier-rank-badge'),
+  dossierCasesList: document.getElementById('dossier-cases-list'),
 };
 
 const MAX_ANIMATED_ROWS = 24;
@@ -89,6 +113,7 @@ let pyodideFailed = false;
 let pyodideStalled = false;
 let codeEditor = null;
 let sessionNumber = 1;
+let caseSequence = 0;
 let animTimers = [];
 let stampTimers = [];
 let activeStampOverlay = null;
@@ -140,11 +165,130 @@ function currentLanguage() {
   return 'python';
 }
 
+function updateEditorStatusTag(state = currentUiState, sourceOverride = null) {
+  if (!els.editorStatusTag) {
+    return;
+  }
+  if (state === 'SABOTAGED') {
+    els.editorStatusTag.textContent = 'MUTATION PLANTED · FIND IT';
+    els.editorStatusTag.dataset.tone = 'sabotage';
+    return;
+  }
+  if (state === 'VERIFIED') {
+    const bugCount = activeRound?.bugs?.length || 1;
+    if (bugCount > 1) {
+      const diff = normalizeDifficulty(activeRound?.difficulty || els.difficultySelect.value).toUpperCase();
+      els.editorStatusTag.textContent = `${diff} MODE · ${bugCount} BUGS RESOLVED`;
+    } else {
+      els.editorStatusTag.textContent = 'VERIFIED CLEAN';
+    }
+    els.editorStatusTag.dataset.tone = 'verified';
+    return;
+  }
+  if (state === 'GAVE_UP') {
+    els.editorStatusTag.textContent = 'DECLASSIFIED · GAVE UP';
+    els.editorStatusTag.dataset.tone = 'sabotage';
+    return;
+  }
+
+  delete els.editorStatusTag.dataset.tone;
+  const text = sourceOverride !== null ? sourceOverride : codeEditor ? codeEditor.getValue() : '';
+  const trimmed = String(text ?? '').replace(/\n$/, '');
+  const lineCount = trimmed === '' ? 0 : trimmed.split('\n').length;
+  els.editorStatusTag.textContent = `${lineCount} LINE${lineCount === 1 ? '' : 'S'} · UTF-8`;
+}
+
 function setStatusPill(state, { deferStamp = false } = {}) {
   const prevState = currentUiState;
   currentUiState = state;
-  els.statusPill.dataset.state = state;
-  els.statusPill.textContent = state;
+  const pillState = state === 'GAVE_UP' ? 'IDLE' : state;
+
+  els.statusPill.dataset.state = pillState;
+  if (els.statusPillText) {
+    els.statusPillText.textContent = pillState;
+  } else {
+    els.statusPill.textContent = pillState;
+  }
+
+  if (els.statusPillIcon) {
+    if (pillState === 'SABOTAGED') {
+      els.statusPillIcon.textContent = 'warning';
+      els.statusPillIcon.hidden = false;
+    } else if (pillState === 'VERIFIED') {
+      els.statusPillIcon.textContent = 'check_circle';
+      els.statusPillIcon.hidden = false;
+    } else {
+      els.statusPillIcon.textContent = '';
+      els.statusPillIcon.hidden = true;
+    }
+  }
+
+  if (els.evidencePane) {
+    els.evidencePane.dataset.state = state;
+  }
+  if (els.evidenceStrip) {
+    els.evidenceStrip.dataset.state = state;
+  }
+  if (els.evidenceLogTitle) {
+    if (state === 'SABOTAGED') {
+      els.evidenceLogTitle.textContent = 'EVIDENCE LOG · MUTATION DETECTED';
+    } else if (state === 'VERIFIED') {
+      const bugCount = activeRound?.bugs?.length || 1;
+      els.evidenceLogTitle.textContent =
+        bugCount > 1 ? `EVIDENCE LOG · ${bugCount} BUGS RESOLVED` : 'EVIDENCE LOG · VERIFIED CLEAN';
+    } else if (state === 'GAVE_UP') {
+      els.evidenceLogTitle.textContent = 'EVIDENCE LOG · DECLASSIFIED';
+    } else {
+      els.evidenceLogTitle.textContent = 'EVIDENCE LOG';
+    }
+  }
+
+  if (els.verifyLineBar) {
+    if (state === 'VERIFIED') {
+      els.verifyLineBar.hidden = false;
+      els.verifyLineBar.classList.remove('is-animating');
+      void els.verifyLineBar.offsetWidth;
+      els.verifyLineBar.classList.add('is-animating');
+    } else {
+      els.verifyLineBar.hidden = true;
+      els.verifyLineBar.classList.remove('is-animating');
+    }
+  }
+
+  if (els.inlineStateStamp) {
+    if (state === 'SABOTAGED') {
+      els.inlineStateStamp.dataset.state = 'SABOTAGED';
+      els.inlineStateStamp.textContent = 'SABOTAGED';
+      els.inlineStateStamp.hidden = false;
+    } else if (state === 'VERIFIED') {
+      els.inlineStateStamp.dataset.state = 'VERIFIED';
+      els.inlineStateStamp.textContent = 'VERIFIED';
+      els.inlineStateStamp.hidden = false;
+    } else {
+      els.inlineStateStamp.hidden = true;
+      els.inlineStateStamp.textContent = '';
+      delete els.inlineStateStamp.dataset.state;
+    }
+  }
+
+  if (els.runsHeading) {
+    els.runsHeading.textContent =
+      state === 'VERIFIED' && (activeRound?.bugs?.length || 0) > 1
+        ? 'Multi-Bug Evidence'
+        : 'Program Runs';
+  }
+
+  if (els.roundSummary) {
+    if (state === 'SABOTAGED' || state === 'GAVE_UP') {
+      els.roundSummary.dataset.tone = 'sabotage';
+    } else if (state === 'VERIFIED') {
+      els.roundSummary.dataset.tone = 'verified';
+    } else {
+      delete els.roundSummary.dataset.tone;
+    }
+  }
+
+  updateEditorStatusTag(state);
 
   if (prevState !== state) {
     if (!prefersReducedMotion() && typeof els.statusPill.animate === 'function') {
@@ -244,18 +388,36 @@ function startPyodideStallWatch() {
 
 function updateRuntimeReadout() {
   const lang = currentLanguage();
+  const active = isRoundActive(activeRound);
   if (lang === 'python') {
-    els.runtimeStatus.textContent = pyodideReadout;
+    const ready = pythonAdapter.isReady();
+    els.runtimeStatus.textContent =
+      ready && active ? 'PYODIDE · ACTIVE' : pyodideReadout;
+    if (els.runtimeDot) {
+      if (pyodideFailed) {
+        els.runtimeDot.dataset.ready = 'error';
+      } else if (ready) {
+        els.runtimeDot.dataset.ready = 'true';
+      } else {
+        delete els.runtimeDot.dataset.ready;
+      }
+    }
     if (els.pyodideRetryBtn) {
-      els.pyodideRetryBtn.hidden = !(pyodideFailed || pyodideStalled) || pythonAdapter.isReady();
+      els.pyodideRetryBtn.hidden = !(pyodideFailed || pyodideStalled) || ready;
     }
   } else if (lang === 'javascript') {
-    els.runtimeStatus.textContent = 'JS WORKER · READY';
+    els.runtimeStatus.textContent = active ? 'JS WORKER · ACTIVE' : 'JS WORKER · READY';
+    if (els.runtimeDot) {
+      els.runtimeDot.dataset.ready = 'true';
+    }
     if (els.pyodideRetryBtn) {
       els.pyodideRetryBtn.hidden = true;
     }
   } else {
-    els.runtimeStatus.textContent = 'WANDBOX GCC · ONLINE';
+    els.runtimeStatus.textContent = active ? 'WANDBOX GCC · ACTIVE' : 'WANDBOX GCC · ONLINE';
+    if (els.runtimeDot) {
+      els.runtimeDot.dataset.ready = 'true';
+    }
     if (els.pyodideRetryBtn) {
       els.pyodideRetryBtn.hidden = true;
     }
@@ -263,7 +425,7 @@ function updateRuntimeReadout() {
 }
 
 function updateSrcLabel(lang = currentLanguage()) {
-  els.srcLabel.textContent = DEMO_SAMPLES[lang].fileLabel;
+  els.srcLabel.textContent = DEMO_SAMPLES[lang].fileLabel.toUpperCase();
 }
 
 function updateButtons() {
@@ -393,26 +555,90 @@ function updateSummaryBar(passedCount, totalCount, tone) {
   els.summaryFill.parentElement?.setAttribute('aria-valuenow', String(pct));
 }
 
-function applyRowStatus(row, badge, srStatusEl, actualEl, status, actualText) {
+function applyRowStatus(row, badge, srStatusEl, idEl, ioEl, actualEl, run, index, status, actualText) {
   row.dataset.status = status;
+  const prefix = run.labelPrefix || 'RUN';
+  const rowTag = `${prefix}_${String(index + 1).padStart(2, '0')}`;
+
   if (status === 'pass') {
     badge.textContent = '✓';
     srStatusEl.textContent = 'Passed:';
+    idEl.textContent = rowTag;
+    if (run.previewIo) {
+      ioEl.textContent = truncateCellText(run.previewIo);
+      ioEl.title = run.previewIo;
+    } else if (run.labelPrefix === 'LINE') {
+      const expDisplay = truncateCellText(run.expected);
+      ioEl.textContent = `expected: ${expDisplay}`;
+      ioEl.title = `Expected line ${index + 1}: ${String(run.expected ?? '').slice(0, 1000)}`;
+    } else {
+      const stdinText = truncateCellText(compactSingleLine(run.stdin, '(no stdin)'), 140);
+      const expectedText = truncateCellText(compactSingleLine(run.expected, '(no output)'), 140);
+      ioEl.textContent = `${stdinText} → ${expectedText}`;
+      ioEl.title = `${String(run.stdin || '(no stdin)').slice(0, 400)}\n→\n${String(run.expected ?? '').slice(0, 400)}`;
+    }
     const compact = compactSingleLine(actualText, '(no output)');
     actualEl.textContent = truncateCellText(compact);
     actualEl.title = String(actualText ?? '').slice(0, 1000);
   } else if (status === 'fail') {
     badge.textContent = '✕';
     srStatusEl.textContent = 'Failed:';
+    idEl.textContent = `${rowTag} · FAIL`;
+    const expDisplay = truncateCellText(compactSingleLine(run.expected, '(no output)'), 140);
+    if (run.previewIo && String(run.previewIo).includes(' → ')) {
+      const callPart = String(run.previewIo).split(' → ')[0];
+      ioEl.textContent = `${callPart} → expected ${expDisplay}`;
+      ioEl.title = `${callPart} → expected ${String(run.expected ?? '').slice(0, 400)}`;
+    } else if (run.labelPrefix === 'LINE') {
+      ioEl.textContent = `expected ${expDisplay}`;
+      ioEl.title = `Expected line ${index + 1}: ${String(run.expected ?? '').slice(0, 1000)}`;
+    } else {
+      const stdinText = truncateCellText(compactSingleLine(run.stdin, '(no stdin)'), 140);
+      ioEl.textContent = `${stdinText} → expected ${expDisplay}`;
+      ioEl.title = `${String(run.stdin || '(no stdin)').slice(0, 400)}\n→ expected ${String(run.expected ?? '').slice(0, 400)}`;
+    }
     const compact = compactSingleLine(actualText, '(no output)');
-    actualEl.textContent = truncateCellText(compact);
-    actualEl.title = String(actualText ?? '').slice(0, 1000);
+    actualEl.textContent = `GOT: ${truncateCellText(compact)}`;
+    actualEl.title = `Got: ${String(actualText ?? '').slice(0, 1000)}`;
   } else {
     badge.textContent = '·';
     srStatusEl.textContent = 'Pending:';
+    idEl.textContent = rowTag;
+    if (run.previewIo) {
+      ioEl.textContent = truncateCellText(run.previewIo);
+      ioEl.title = run.previewIo;
+    } else if (run.labelPrefix === 'LINE') {
+      const expDisplay = truncateCellText(run.expected);
+      ioEl.textContent = `expected: ${expDisplay}`;
+      ioEl.title = `Expected line ${index + 1}: ${String(run.expected ?? '').slice(0, 1000)}`;
+    } else {
+      const stdinText = truncateCellText(compactSingleLine(run.stdin, '(no stdin)'), 140);
+      ioEl.textContent = `${stdinText} → awaiting run`;
+      ioEl.title = `${String(run.stdin || '(no stdin)').slice(0, 400)}\n→\nawaiting run`;
+    }
     actualEl.textContent = '—';
     actualEl.title = '';
   }
+}
+
+function attachSamplePreviewLabels(plan, sourceText, language) {
+  const sample = DEMO_SAMPLES[language];
+  const previews = sample?.previewRuns;
+  if (!previews || !Array.isArray(plan?.rows)) {
+    return plan;
+  }
+  if (String(sourceText ?? '').trim() !== sample.code.trim()) {
+    return plan;
+  }
+  if (plan.rows.length !== previews.length) {
+    return plan;
+  }
+  plan.rows.forEach((row, i) => {
+    if (row.labelPrefix === 'LINE' && row.expected === previews[i].expected) {
+      row.previewIo = previews[i].previewIo;
+    }
+  });
+  return plan;
 }
 
 function renderProgramRuns(runsOrPlan, transitionMode = 'instant') {
@@ -444,6 +670,9 @@ function renderProgramRuns(runsOrPlan, transitionMode = 'instant') {
     const row = document.createElement('div');
     row.className = 'run-row';
 
+    const leftWrap = document.createElement('div');
+    leftWrap.className = 'run-row-left';
+
     const badge = document.createElement('span');
     badge.className = 'run-badge';
     badge.setAttribute('aria-hidden', 'true');
@@ -456,37 +685,21 @@ function renderProgramRuns(runsOrPlan, transitionMode = 'instant') {
 
     const idEl = document.createElement('div');
     idEl.className = 'run-id';
-    const prefix = run.labelPrefix || 'RUN';
-    idEl.textContent = `${prefix}_${String(index + 1).padStart(2, '0')}`;
 
     const ioEl = document.createElement('div');
     ioEl.className = 'run-io';
-    if (run.previewIo) {
-      ioEl.textContent = truncateCellText(run.previewIo);
-      ioEl.title = run.previewIo;
-    } else if (run.labelPrefix === 'LINE') {
-      const expDisplay = truncateCellText(run.expected);
-      ioEl.textContent = `expected: ${expDisplay}`;
-      ioEl.title = `Expected line ${index + 1}: ${String(run.expected ?? '').slice(0, 1000)}`;
-    } else {
-      const stdinText = truncateCellText(compactSingleLine(run.stdin, '(no stdin)'), 140);
-      const expectedText =
-        run.status === 'pending'
-          ? 'awaiting run'
-          : truncateCellText(compactSingleLine(run.expected, '(no output)'), 140);
-      ioEl.textContent = `${stdinText} → ${expectedText}`;
-      ioEl.title = `${String(run.stdin || '(no stdin)').slice(0, 400)}\n→\n${String(run.expected ?? '').slice(0, 400)}`;
-    }
 
     center.appendChild(srStatusEl);
     center.appendChild(idEl);
     center.appendChild(ioEl);
 
+    leftWrap.appendChild(badge);
+    leftWrap.appendChild(center);
+
     const actualEl = document.createElement('div');
     actualEl.className = 'run-actual';
 
-    row.appendChild(badge);
-    row.appendChild(center);
+    row.appendChild(leftWrap);
     row.appendChild(actualEl);
     fragment.appendChild(row);
 
@@ -495,9 +708,9 @@ function renderProgramRuns(runsOrPlan, transitionMode = 'instant') {
     const shouldAnimate = !reduced && index < MAX_ANIMATED_ROWS;
 
     if (transitionMode === 'clean-enter' && shouldAnimate) {
-      applyRowStatus(row, badge, srStatusEl, actualEl, 'pending', '');
+      applyRowStatus(row, badge, srStatusEl, idEl, ioEl, actualEl, run, index, 'pending', '');
       const timer = setTimeout(() => {
-        applyRowStatus(row, badge, srStatusEl, actualEl, targetStatus, run.actual);
+        applyRowStatus(row, badge, srStatusEl, idEl, ioEl, actualEl, run, index, targetStatus, run.actual);
         if (typeof badge.animate === 'function') {
           badge.animate(
             [
@@ -510,9 +723,9 @@ function renderProgramRuns(runsOrPlan, transitionMode = 'instant') {
       }, index * 80);
       animTimers.push(timer);
     } else if (transitionMode === 'sabotage' && shouldAnimate) {
-      applyRowStatus(row, badge, srStatusEl, actualEl, 'pass', run.expected);
+      applyRowStatus(row, badge, srStatusEl, idEl, ioEl, actualEl, run, index, 'pass', run.expected);
       const timer = setTimeout(() => {
-        applyRowStatus(row, badge, srStatusEl, actualEl, targetStatus, run.actual);
+        applyRowStatus(row, badge, srStatusEl, idEl, ioEl, actualEl, run, index, targetStatus, run.actual);
         if (typeof badge.animate === 'function') {
           badge.animate(
             [{ transform: 'rotateX(85deg)' }, { transform: 'rotateX(0deg)' }],
@@ -534,7 +747,7 @@ function renderProgramRuns(runsOrPlan, transitionMode = 'instant') {
       }, index * 60);
       animTimers.push(timer);
     } else {
-      applyRowStatus(row, badge, srStatusEl, actualEl, targetStatus, run.actual);
+      applyRowStatus(row, badge, srStatusEl, idEl, ioEl, actualEl, run, index, targetStatus, run.actual);
     }
   });
 
@@ -624,9 +837,112 @@ function formatElapsed(totalSeconds) {
   return `${mm}:${ss}`;
 }
 
+function renderHistoryDrawer() {
+  const stats = loadSaboteurStats();
+  const history = loadCaseHistory();
+
+  if (els.streakBtnLabel) {
+    els.streakBtnLabel.textContent = `STREAK: ${stats.streak}`;
+  }
+  if (els.dossierStreakValue) {
+    els.dossierStreakValue.textContent = `${stats.streak} Case${stats.streak === 1 ? '' : 's'}`;
+  }
+  if (els.dossierRankBadge) {
+    els.dossierRankBadge.textContent = getRankLabel(stats.streak);
+  }
+
+  if (!els.dossierCasesList) {
+    return;
+  }
+  clearElement(els.dossierCasesList);
+
+  const entries = [];
+  if (isRoundActive(activeRound)) {
+    entries.push({
+      caseId: activeRound.caseId || 'SB-ACTIVE',
+      title: activeRound.caseTitle || extractCaseTitle(activeRound.originalSource, activeRound.language),
+      difficulty: activeRound.difficulty,
+      bugCount: activeRound.bugs.length,
+      elapsedSec: null,
+      status: 'ACTIVE',
+    });
+  }
+  entries.push(...history);
+
+  if (entries.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'dossier-empty';
+    empty.textContent = 'NO CASES LOGGED YET · BREAK CODE AND SOLVE TO BUILD YOUR DOSSIER.';
+    els.dossierCasesList.appendChild(empty);
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+  for (const entry of entries) {
+    const card = document.createElement('div');
+    card.className = 'dossier-case-card';
+
+    const left = document.createElement('div');
+    const nameEl = document.createElement('p');
+    nameEl.className = 'dossier-case-name';
+    nameEl.textContent = `${entry.caseId} · ${entry.title}`;
+
+    const diffLabel = normalizeDifficulty(entry.difficulty);
+    const diffCap = diffLabel.charAt(0).toUpperCase() + diffLabel.slice(1);
+    const bugLabel = `${entry.bugCount} Bug${entry.bugCount > 1 ? 's' : ''}`;
+    const timeLabel = entry.status === 'ACTIVE' ? 'In Progress' : formatElapsed(entry.elapsedSec ?? 0);
+
+    const metaEl = document.createElement('p');
+    metaEl.className = 'dossier-case-meta';
+    metaEl.textContent = `${diffCap} · ${bugLabel} · ${timeLabel}`;
+
+    left.append(nameEl, metaEl);
+
+    const statusEl = document.createElement('span');
+    statusEl.className = 'dossier-case-status';
+    statusEl.dataset.status = entry.status;
+    statusEl.textContent = entry.status;
+
+    card.append(left, statusEl);
+    fragment.appendChild(card);
+  }
+  els.dossierCasesList.appendChild(fragment);
+}
+
+function setHistoryDrawerOpen(open) {
+  if (!els.historyDrawer) {
+    return;
+  }
+  els.historyDrawer.hidden = !open;
+  if (els.openHistoryBtn) {
+    els.openHistoryBtn.setAttribute('aria-expanded', String(Boolean(open)));
+  }
+  if (open) {
+    renderHistoryDrawer();
+    els.closeHistoryBtn?.focus();
+  } else if (els.openHistoryBtn && els.historyDrawer.contains(document.activeElement)) {
+    els.openHistoryBtn.focus();
+  }
+}
+
 function updateTelemetry() {
   if (els.bugsPlantedValue) {
-    els.bugsPlantedValue.textContent = activeRound ? String(activeRound.bugs.length) : '—';
+    if (!activeRound) {
+      els.bugsPlantedValue.textContent = '—';
+      if (els.bugsTelemetryItem) {
+        delete els.bugsTelemetryItem.dataset.tone;
+      }
+    } else if (activeRound.solved) {
+      els.bugsPlantedValue.textContent = `${activeRound.bugs.length} FIXED`;
+      if (els.bugsTelemetryItem) {
+        els.bugsTelemetryItem.dataset.tone = 'verified';
+      }
+    } else {
+      els.bugsPlantedValue.textContent = String(activeRound.bugs.length);
+      if (els.bugsTelemetryItem) {
+        els.bugsTelemetryItem.dataset.tone = 'sabotage';
+      }
+    }
   }
   if (els.roundTimer) {
     els.roundTimer.textContent = formatElapsed(roundElapsedSec);
@@ -717,7 +1033,7 @@ function revealSolution() {
   }
 
   const cards = [];
-  for (const bug of activeRound.bugs) {
+  activeRound.bugs.forEach((bug, idx) => {
     const li = document.createElement('li');
     li.className = 'evidence-bug-card';
 
@@ -726,20 +1042,14 @@ function revealSolution() {
 
     const lineSpan = document.createElement('span');
     lineSpan.className = 'bug-line-tag';
-    lineSpan.textContent = `LINE ${bug.line}`;
+    const bugNum = String(idx + 1).padStart(2, '0');
+    lineSpan.textContent = `BUG ${bugNum} · LINE ${bug.line} · ${formatBugKindTag(bug)}`;
 
-    const tokenSummary = document.createElement('span');
-    tokenSummary.className = 'bug-token-summary';
-    const origCode = document.createElement('code');
-    origCode.className = 'bug-diff-code';
-    origCode.textContent = bug.original;
-    const arrow = document.createTextNode('→');
-    const mutCode = document.createElement('code');
-    mutCode.className = 'bug-diff-code';
-    mutCode.textContent = bug.mutated;
-    tokenSummary.append(origCode, arrow, mutCode);
+    const statusBadge = document.createElement('span');
+    statusBadge.className = 'bug-status-badge';
+    statusBadge.textContent = activeRound.solved ? 'FIXED' : 'PLANTED';
 
-    header.append(lineSpan, tokenSummary);
+    header.append(lineSpan, statusBadge);
     li.appendChild(header);
 
     const diffBlock = document.createElement('pre');
@@ -747,21 +1057,11 @@ function revealSolution() {
 
     const delLine = document.createElement('span');
     delLine.className = 'diff-del';
-    const delTag = document.createElement('span');
-    delTag.className = 'diff-tag';
-    delTag.textContent = 'BEFORE';
-    const delCode = document.createElement('span');
-    delCode.textContent = `- ${origLines[bug.line - 1] ?? bug.original}`;
-    delLine.append(delTag, delCode);
+    delLine.textContent = `- ${mutLines[bug.line - 1] ?? bug.mutated}`;
 
     const addLine = document.createElement('span');
     addLine.className = 'diff-add';
-    const addTag = document.createElement('span');
-    addTag.className = 'diff-tag';
-    addTag.textContent = 'AFTER';
-    const addCode = document.createElement('span');
-    addCode.textContent = `+ ${mutLines[bug.line - 1] ?? bug.mutated}`;
-    addLine.append(addTag, addCode);
+    addLine.textContent = `+ ${origLines[bug.line - 1] ?? bug.original}`;
 
     diffBlock.append(delLine, addLine);
     li.appendChild(diffBlock);
@@ -773,7 +1073,7 @@ function revealSolution() {
 
     els.revealedBugsList.appendChild(li);
     cards.push(li);
-  }
+  });
   els.revealedOriginalCode.textContent = activeRound.originalSource;
   els.solutionReveal.hidden = false;
 
@@ -857,12 +1157,12 @@ function clearDiagnostics() {
 }
 
 function syncEditorEmptyState(text) {
-  if (!els.editorEmptyState) {
-    return;
+  if (els.editorEmptyState) {
+    els.editorEmptyState.hidden = String(text ?? '').length > 0;
   }
-  els.editorEmptyState.hidden = String(text ?? '').length > 0;
   if (!activeRound) {
     renderPendingRunsFromInputs(text);
+    updateEditorStatusTag('IDLE', text);
   }
 }
 
@@ -872,6 +1172,7 @@ function resetEvidenceLog(sourceOverride = null) {
   resetRoundTimer();
   clearPanelStamp();
   setStatusPill('IDLE');
+  updateEditorStatusTag('IDLE', sourceOverride);
   updateTimestampLine();
   setBanner(els.engineNotice, '');
   setBanner(els.sabotageAlert, '');
@@ -881,8 +1182,10 @@ function resetEvidenceLog(sourceOverride = null) {
   els.hiddenSummary.textContent = '';
   els.hiddenSummary.hidden = true;
   renderPendingRunsFromInputs(sourceOverride);
+  updateRuntimeReadout();
   updateTelemetry();
   updateButtons();
+  renderHistoryDrawer();
 }
 
 function getAudioContext() {
@@ -1234,9 +1537,16 @@ async function handleBreakCodeClick() {
       return;
     }
 
+    caseSequence += 1;
+    const existingHistoryCount = loadCaseHistory().length;
+    const caseNum = Math.max(caseSequence, existingHistoryCount + 1);
+    const difficulty = normalizeDifficulty(res.difficulty || els.difficultySelect.value);
+
     activeRound = {
+      caseId: `SB-${String(caseNum).padStart(3, '0')}`,
+      caseTitle: extractCaseTitle(res.original_source, lang),
       language: lang,
-      difficulty: normalizeDifficulty(res.difficulty || els.difficultySelect.value),
+      difficulty,
       sourceEngine: res.source_engine || 'rules',
       seed: Number.isInteger(res.seed) ? res.seed : seed,
       originalSource: res.original_source,
@@ -1252,11 +1562,8 @@ async function handleBreakCodeClick() {
 
     startRoundTimer();
     setStatusPill('SABOTAGED', { deferStamp: true });
-
-    const sourceTag =
-      activeRound.sourceEngine === 'prepared' ? ' · PREPARED SAMPLE' : '';
-    els.roundSummary.textContent =
-      `SABOTAGE ACTIVE · ${res.bug_count} BUG${res.bug_count > 1 ? 'S' : ''} (${String(res.difficulty).toUpperCase()} · ${String(res.compare_mode).toUpperCase()}${sourceTag})`;
+    updateRuntimeReadout();
+    renderHistoryDrawer();
 
     const rawRuns = res.visible_inputs.map((block, i) => ({
       stdin: block,
@@ -1264,7 +1571,17 @@ async function handleBreakCodeClick() {
       actual: res.mutated_texts[i],
       passed: res.expected_texts[i] === res.mutated_texts[i],
     }));
-    const plan = buildDisplayPlan(rawRuns);
+    const plan = attachSamplePreviewLabels(
+      buildDisplayPlan(rawRuns),
+      res.original_source,
+      lang
+    );
+    const sourceTag =
+      activeRound.sourceEngine === 'prepared' ? ' · PREPARED SAMPLE' : '';
+    const failCount = plan.failedCount;
+    els.roundSummary.textContent =
+      `SABOTAGE ACTIVE · ${failCount} FAILING RUN${failCount === 1 ? '' : 'S'} (${String(res.difficulty).toUpperCase()}${sourceTag})`;
+
     renderProgramRuns(plan, 'sabotage');
 
     updateSummaryBar(plan.passedCount, plan.totalCount, 'sabotage');
@@ -1277,7 +1594,7 @@ async function handleBreakCodeClick() {
     els.hiddenSummary.hidden = !hiddenText;
 
     // Never mark, highlight, or scroll to sabotaged lines before solving.
-    codeEditor?.setValue(res.mutated_source);
+    codeEditor?.setValue(res.mutated_source, { resetCursor: true });
 
     const scanRound = activeRound;
     triggerEditorScanSweep(() => {
@@ -1295,6 +1612,7 @@ async function handleBreakCodeClick() {
   } finally {
     if (epoch === operationEpoch) {
       isOperationInFlight = false;
+      updateRuntimeReadout();
       updateTelemetry();
       updateButtons();
     }
@@ -1363,6 +1681,7 @@ async function handleRunTestsClick() {
           announceResults(msg);
         }
         els.roundSummary.textContent = 'BASELINE HALTED';
+        els.roundSummary.dataset.tone = 'sabotage';
         updateSummaryBar(0, blocks.length, 'sabotage');
         showToast(res.error_code === 'eof_needs_stdin' ? 'ADD TEST INPUTS FOR INPUT()' : 'FIX EXISTING TESTS FIRST');
         return;
@@ -1374,9 +1693,14 @@ async function handleRunTestsClick() {
         actual: r.actual,
         passed: r.passed,
       }));
-      const plan = buildDisplayPlan(rawRuns);
+      const plan = attachSamplePreviewLabels(
+        buildDisplayPlan(rawRuns),
+        candidateSource,
+        activeLang
+      );
       renderProgramRuns(plan, 'clean-enter');
       els.roundSummary.textContent = 'BASELINE CLEAN';
+      els.roundSummary.dataset.tone = 'verified';
       updateSummaryBar(plan.passedCount, plan.totalCount, 'verified');
       const feedbackText = `VERIFIED CLEAN — ${plan.totalCount} OUTPUT CHECK(S) PASSED.`;
       setBanner(els.checkFeedback, feedbackText, 'verified');
@@ -1422,7 +1746,11 @@ async function handleRunTestsClick() {
       actual: r.actual,
       passed: r.passed,
     }));
-    const plan = buildDisplayPlan(rawRuns);
+    const plan = attachSamplePreviewLabels(
+      buildDisplayPlan(rawRuns),
+      activeRound.originalSource,
+      activeRound.language
+    );
     // Post-sabotage check uses instant swap with no slide/shake animation.
     renderProgramRuns(plan, 'instant');
 
@@ -1439,9 +1767,19 @@ async function handleRunTestsClick() {
           activeRound.difficulty || els.difficultySelect.value,
           roundElapsedSec
         );
+        recordCaseHistoryEntry({
+          caseId: activeRound.caseId || 'SB-CASE',
+          title: activeRound.caseTitle || extractCaseTitle(activeRound.originalSource, activeRound.language),
+          difficulty: activeRound.difficulty,
+          bugCount: activeRound.bugs.length,
+          elapsedSec: roundElapsedSec,
+          status: 'VERIFIED',
+        });
       }
       setStatusPill('VERIFIED');
-      els.roundSummary.textContent = `VERIFIED CLEAN · ${formatElapsed(roundElapsedSec)}`;
+      updateRuntimeReadout();
+      renderHistoryDrawer();
+      els.roundSummary.textContent = `ALL ${plan.totalCount} RUN${plan.totalCount === 1 ? '' : 'S'} MATCH ORIGINAL`;
       updateSummaryBar(totalChecks, totalChecks, 'verified');
       const solvedText = `VERIFIED CLEAN — ALL ${plan.totalCount} VISIBLE & ${res.hidden_total} HIDDEN CHECK(S) MATCH ORIGINAL.`;
       setBanner(els.checkFeedback, solvedText, 'verified');
@@ -1455,6 +1793,8 @@ async function handleRunTestsClick() {
     setStatusPill('SABOTAGED');
     updateSummaryBar(passedChecks, totalChecks, 'sabotage');
     const visibleFailed = plan.failedCount;
+    els.roundSummary.textContent =
+      `SABOTAGE ACTIVE · ${visibleFailed + res.hidden_failed} FAILING RUN${visibleFailed + res.hidden_failed === 1 ? '' : 'S'}`;
     const failText =
       visibleFailed === 0 && res.hidden_failed > 0
         ? `MUTATION DETECTED — VISIBLE RUNS CLEAN, ${res.hidden_failed} OF ${res.hidden_total} HIDDEN RUN(S) DIVERGE.`
@@ -1627,8 +1967,18 @@ function handleGiveUpClick() {
   resetStreakStats();
   hideHint();
   stopRoundTimer();
+  recordCaseHistoryEntry({
+    caseId: activeRound.caseId || 'SB-CASE',
+    title: activeRound.caseTitle || extractCaseTitle(activeRound.originalSource, activeRound.language),
+    difficulty: activeRound.difficulty,
+    bugCount: activeRound.bugs.length,
+    elapsedSec: roundElapsedSec,
+    status: 'DECLASSIFIED',
+  });
   clearPanelStamp();
-  setStatusPill('IDLE');
+  setStatusPill('GAVE_UP');
+  updateRuntimeReadout();
+  renderHistoryDrawer();
   els.roundSummary.textContent = `DECLASSIFIED · GAVE UP AT ${formatElapsed(roundElapsedSec)}`;
   const giveUpText = `DECLASSIFIED — ${activeRound.bugs.length} PLANTED BUG(S) REVEALED BELOW.`;
   setBanner(els.checkFeedback, giveUpText, 'sabotage');
@@ -1661,7 +2011,9 @@ document.addEventListener('keydown', (e) => {
       handleHintClick();
     }
   } else if (e.key === 'Escape') {
-    if (els.hintBox && !els.hintBox.hidden) {
+    if (els.historyDrawer && !els.historyDrawer.hidden) {
+      setHistoryDrawerOpen(false);
+    } else if (els.hintBox && !els.hintBox.hidden) {
       hideHint();
     }
   }
@@ -1674,6 +2026,14 @@ els.sampleBtn.addEventListener('click', loadSampleForLanguage);
 els.giveUpBtn?.addEventListener('click', handleGiveUpClick);
 els.nextCaseBtn?.addEventListener('click', handleNextCaseClick);
 els.hintBtn?.addEventListener('click', handleHintClick);
+els.openHistoryBtn?.addEventListener('click', () => {
+  animatePhysicalKeyPress(els.openHistoryBtn);
+  const currentlyOpen = els.historyDrawer ? !els.historyDrawer.hidden : false;
+  setHistoryDrawerOpen(!currentlyOpen);
+});
+els.closeHistoryBtn?.addEventListener('click', () => {
+  setHistoryDrawerOpen(false);
+});
 els.pyodideRetryBtn?.addEventListener('click', () => {
   animatePhysicalKeyPress(els.pyodideRetryBtn);
   pyodideFailed = false;
@@ -1704,11 +2064,15 @@ function init() {
   if (els.shortcutHint) {
     els.shortcutHint.textContent = isMac ? '⌘↵' : 'Ctrl+Enter';
   }
+  if (els.breakShortcutHint) {
+    els.breakShortcutHint.textContent = isMac ? '⌘B' : 'Ctrl+B';
+  }
 
   const initialLang = currentLanguage();
   const sample = DEMO_SAMPLES[initialLang];
   updateSrcLabel(initialLang);
   updateRuntimeReadout();
+  renderHistoryDrawer();
 
   codeEditor = createCodeEditor(els.editorHost, {
     initialValue: sample.code,

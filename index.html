@@ -12,7 +12,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800;9..144,900&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700..900&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./style.css" />
@@ -20,28 +24,32 @@
   <body>
     <div id="app-shell" class="app-shell" inert>
       <header class="top-bar">
-        <div class="brand-lockup">
-          <h1 class="brand-title">SABOTEUR</h1>
-          <span class="brand-sub">v0.1 / COMPREHENSION ENGINE</span>
-        </div>
+        <div class="top-left">
+          <div class="brand-lockup">
+            <h1 class="brand-title">SABOTEUR</h1>
+            <p class="brand-sub">V0.1 / COMPREHENSION ENGINE</p>
+          </div>
 
-        <div class="top-center">
-          <span id="status-pill" class="status-pill" data-state="IDLE" aria-live="polite">IDLE</span>
+          <span id="status-pill" class="status-pill" data-state="IDLE" role="status" aria-live="polite">
+            <span id="status-pill-icon" class="material-symbols-outlined status-pill-icon" aria-hidden="true" hidden></span>
+            <span id="status-pill-text">IDLE</span>
+          </span>
+
           <div class="top-controls" aria-label="Language and difficulty">
             <div class="inline-field">
               <label for="language-select">LANG</label>
-              <select id="language-select" class="compact-select">
+              <select id="language-select" class="compact-select" aria-label="Language">
                 <option value="python">PYTHON</option>
-                <option value="javascript">JAVASCRIPT</option>
                 <option value="cpp">C++</option>
+                <option value="javascript">JAVASCRIPT</option>
               </select>
             </div>
             <div class="inline-field">
               <label for="difficulty-select">LEVEL</label>
-              <select id="difficulty-select" class="compact-select">
+              <select id="difficulty-select" class="compact-select" aria-label="Difficulty level">
                 <option value="easy">EASY (1 BUG)</option>
-                <option value="normal" selected>NORMAL (2)</option>
-                <option value="hard">HARD (3)</option>
+                <option value="normal" selected>NORMAL (2 BUGS)</option>
+                <option value="hard">HARD (3 BUGS)</option>
               </select>
             </div>
           </div>
@@ -51,7 +59,7 @@
           <button type="button" id="copy-link-btn" class="ghost-btn">COPY CASE LINK</button>
           <button type="button" id="new-session-btn" class="ghost-btn">NEW SESSION</button>
           <button type="button" id="sample-btn" class="ghost-btn">
-            <span class="cmd-glyph" aria-hidden="true">⌘</span>
+            <span class="material-symbols-outlined cmd-icon" aria-hidden="true">keyboard_command_key</span>
             <span>LOAD SAMPLE</span>
           </button>
         </div>
@@ -60,7 +68,8 @@
       <main class="main-split">
         <section class="editor-pane" aria-label="Source code editor">
           <div class="pane-strip editor-strip">
-            <span id="src-label" class="strip-label">SRC / user_script.py</span>
+            <span id="src-label" class="strip-label">SRC / USER_SCRIPT.PY</span>
+            <span id="editor-status-tag" class="editor-status-tag">10 LINES · UTF-8</span>
           </div>
           <div class="editor-stage">
             <div id="editor-host" class="editor-host"></div>
@@ -70,22 +79,36 @@
           </div>
         </section>
 
-        <section class="evidence-pane" aria-label="Evidence log and program runs">
-          <div class="pane-strip evidence-strip">
-            <span class="strip-label">EVIDENCE LOG</span>
-            <div class="runtime-group">
-              <span id="runtime-status" class="runtime-readout">PYODIDE · INITIALIZING</span>
-              <button type="button" id="pyodide-retry-btn" class="runtime-retry-btn" hidden>
-                RETRY
-              </button>
+        <section class="evidence-pane" data-state="IDLE" aria-label="Evidence log and program runs">
+          <div class="evidence-top-wrap">
+            <div id="evidence-strip" class="pane-strip evidence-strip" data-state="IDLE">
+              <span id="evidence-log-title" class="strip-label">EVIDENCE LOG</span>
+              <div class="runtime-group">
+                <span id="runtime-dot" class="runtime-dot" role="status" aria-label="Runtime status indicator"></span>
+                <span id="runtime-status" class="runtime-readout">PYODIDE · STARTING</span>
+                <button type="button" id="pyodide-retry-btn" class="runtime-retry-btn" hidden>
+                  RETRY
+                </button>
+              </div>
             </div>
+            <div id="verify-line-bar" class="verify-line-bar" hidden aria-hidden="true"></div>
           </div>
 
           <div class="evidence-scroll">
             <div class="evidence-meta-row">
               <div id="session-timestamp" class="timestamp-line">SESSION 001 · 00:00:00</div>
               <div class="telemetry-strip" aria-label="Round telemetry">
-                <span class="telemetry-item">BUGS: <strong id="bugs-planted-value">—</strong></span>
+                <button
+                  type="button"
+                  id="open-history-btn"
+                  class="streak-drawer-btn"
+                  aria-controls="history-drawer"
+                  aria-expanded="false"
+                >
+                  <span class="material-symbols-outlined streak-icon" aria-hidden="true">history</span>
+                  <span id="streak-btn-label">STREAK: 0</span>
+                </button>
+                <span id="bugs-telemetry-item" class="telemetry-item">BUGS: <strong id="bugs-planted-value">—</strong></span>
                 <span class="telemetry-item">TIME: <strong id="round-timer">00:00</strong></span>
                 <button type="button" id="give-up-btn" class="give-up-link" hidden>GIVE UP</button>
               </div>
@@ -93,8 +116,11 @@
 
             <section class="runs-section" aria-label="Program runs">
               <div class="section-header">
-                <h2 class="section-heading">Program Runs</h2>
-                <span id="round-summary" class="section-meta">AWAITING RUN</span>
+                <div class="section-heading-group">
+                  <h2 id="runs-heading" class="section-heading">Program Runs</h2>
+                  <span id="round-summary" class="section-meta">AWAITING RUN</span>
+                </div>
+                <div id="inline-state-stamp" class="inline-state-stamp" hidden aria-hidden="true"></div>
               </div>
 
               <div id="visible-results" class="runs-list"></div>
@@ -154,7 +180,7 @@
                     />
                   </div>
                   <p class="disclosure-copy">
-                    With a key, code and inputs are sent to Google (free-tier data may be used to improve Google's products). Python and JavaScript run locally in your browser; C++ mode sends code and inputs to Wandbox (and Google if keyed).
+                    With a key, code and inputs are sent to Google (free-tier data may be used to improve Google's products). Python and JavaScript run locally in your browser; C++ mode sends code and inputs to Wandbox/Godbolt (and Google if keyed).
                   </p>
                 </div>
 
@@ -192,6 +218,36 @@
             </div>
           </div>
         </section>
+
+        <aside id="history-drawer" class="history-drawer" aria-label="Investigator dossier case history" hidden>
+          <div class="dossier-top">
+            <div class="dossier-header">
+              <div>
+                <p class="dossier-kicker">INVESTIGATOR DOSSIER</p>
+                <h2 class="dossier-title">Case History</h2>
+              </div>
+              <button
+                id="close-history-btn"
+                type="button"
+                aria-label="Close case history"
+                class="dossier-close-btn"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">close</span>
+              </button>
+            </div>
+            <div class="dossier-streak-banner">
+              <div>
+                <span class="dossier-meta-label">ACTIVE STREAK</span>
+                <p id="dossier-streak-value" class="dossier-streak-value">0 Cases</p>
+              </div>
+              <span id="dossier-rank-badge" class="dossier-rank-badge">EXAMINER</span>
+            </div>
+            <div id="dossier-cases-list" class="dossier-cases-list"></div>
+          </div>
+          <div class="dossier-footer">
+            <p class="dossier-footer-copy">LOCAL SESSION LOG · NO ACCOUNT REQUIRED</p>
+          </div>
+        </aside>
       </main>
 
       <footer class="bottom-bar">
@@ -201,9 +257,13 @@
           <button type="button" id="hint-btn" class="hint-btn" hidden>HINT</button>
         </div>
 
-        <button type="button" id="break-code-btn" class="break-code-btn" disabled>
-          ⚠ BREAK MY CODE
-        </button>
+        <div class="break-action-group">
+          <span id="break-shortcut-hint" class="shortcut-hint">Ctrl+B</span>
+          <button type="button" id="break-code-btn" class="break-code-btn" disabled>
+            <span class="material-symbols-outlined break-icon" aria-hidden="true">warning</span>
+            <span>BREAK MY CODE</span>
+          </button>
+        </div>
       </footer>
       <div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
       <div id="sr-results-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
@@ -214,30 +274,46 @@
 
       <div class="onboarding-foreground">
         <div class="onboarding-left">
-          <div id="onboarding-hero" class="onboarding-hero">
-            <p class="onboarding-kicker">EVIDENCE FILE // SABOTEUR LAB</p>
-            <h2 class="onboarding-headline">Someone tampered with your code.</h2>
-            <p class="onboarding-sub">Find the sabotaged line.</p>
-            <p id="crime-clue-status" class="crime-clue-status" aria-live="polite">
-              SWEEP MAGNIFIER OVER THE CODE · CLICK OR TAB TO THE SABOTAGED LINE
-            </p>
+          <div class="folder-block">
+            <div class="folder-tab">
+              <span class="folder-tab-dot" aria-hidden="true"></span>
+              <span>FOLDER SB-1974-09</span>
+            </div>
+            <article id="onboarding-hero" class="onboarding-hero">
+              <div class="onboarding-hero-head">
+                <span class="onboarding-kicker">EVIDENCE FILE // SABOTEUR LAB</span>
+                <span id="case-status-chip" class="case-status-chip" data-state="suspect">TAMPERING SUSPECTED</span>
+              </div>
+              <h2 class="onboarding-headline">Someone tampered with your code.</h2>
+              <p class="onboarding-sub">Find the sabotaged line. Fix it. Verify clean.</p>
+              <div class="onboarding-clue-bar">
+                <span class="material-symbols-outlined clue-search-icon" aria-hidden="true">search</span>
+                <p id="crime-clue-status" class="crime-clue-status" aria-live="polite">
+                  SWEEP MAGNIFIER OVER THE CODE · CLICK OR TAB TO THE SABOTAGED LINE
+                </p>
+              </div>
+            </article>
           </div>
 
-          <div id="exhibit-paper-card" class="scene-suspect-box">
-            <div class="scene-suspect-header">
-              EXHIBIT A // SRC / user_function.py — INSPECT BOUNDARY LOGIC
-            </div>
+          <article id="exhibit-paper-card" class="scene-suspect-box">
+            <header class="scene-suspect-header">
+              <span>EXHIBIT A // SRC / USER_FUNCTION.PY — INSPECT BOUNDARY LOGIC</span>
+              <span class="exhibit-lines-pill">6 LINES</span>
+            </header>
             <div id="exhibit-paper-rows" class="scene-suspect-rows" role="group" aria-label="Inspectable code lines"></div>
-          </div>
+          </article>
         </div>
 
         <aside class="access-pass" aria-label="Access Pass sign in">
           <div class="pass-hole" aria-hidden="true"></div>
 
-          <div class="pass-header">
-            <span class="pass-case">CASE NO. SB-1974-09</span>
-            <h3 class="pass-title">ACCESS PASS</h3>
-          </div>
+          <header class="pass-header">
+            <div>
+              <p class="pass-case">CASE NO. SB-1974-09</p>
+              <h3 class="pass-title">ACCESS PASS</h3>
+            </div>
+            <span class="pass-entry-chip">LAB ENTRY</span>
+          </header>
 
           <div id="auth-session-banner" class="auth-session-banner" hidden>
             <div class="auth-user-line">
@@ -255,26 +331,8 @@
 
           <div id="auth-controls-panel" class="auth-controls-panel">
             <button type="button" id="auth-google-btn" class="pass-btn pass-btn--google">
-              <svg class="google-mark" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M21.8 12.23c0-.72-.06-1.41-.18-2.08H12v3.94h5.49a4.7 4.7 0 0 1-2.04 3.08v2.56h3.3c1.93-1.78 3.05-4.4 3.05-7.5z"
-                />
-                <path
-                  fill="currentColor"
-                  d="M12 22c2.75 0 5.06-.91 6.75-2.47l-3.3-2.56c-.91.61-2.08.97-3.45.97-2.65 0-4.9-1.79-5.7-4.2H2.89v2.64A10 10 0 0 0 12 22z"
-                />
-                <path
-                  fill="currentColor"
-                  fill-opacity="0.72"
-                  d="M6.3 13.74A6 6 0 0 1 5.99 12c0-.6.11-1.19.31-1.74V7.62H2.89A10 10 0 0 0 1.99 12c0 1.61.39 3.13 1.09 4.38l3.22-2.64z"
-                />
-                <path
-                  fill="currentColor"
-                  d="M12 6.06c1.5 0 2.84.52 3.9 1.53l2.92-2.92C17.05 3.02 14.75 2 12 2a10 10 0 0 0-9.11 5.62l3.41 2.64c.8-2.41 3.05-4.2 5.7-4.2z"
-                />
-              </svg>
-              <span>CONTINUE WITH GOOGLE</span>
+              <span class="material-symbols-outlined passkey-icon" aria-hidden="true">passkey</span>
+              <span>Continue with Google</span>
             </button>
 
             <div class="pass-divider"><span>OR EMAIL CREDENTIALS</span></div>
@@ -309,7 +367,7 @@
                   type="email"
                   autocomplete="email"
                   required
-                  placeholder="investigator@example.com"
+                  placeholder="investigator@saboteur.lab"
                 />
               </div>
               <div class="pass-field">
@@ -337,7 +395,9 @@
             </button>
           </div>
 
-          <p class="pass-footer-note">Firebase Auth only · No extra user data stored.</p>
+          <footer class="pass-footer">
+            <p class="pass-footer-note">Firebase Auth only · No extra user data stored.</p>
+          </footer>
           <div id="pass-cleared-slot" class="pass-cleared-slot" aria-hidden="true"></div>
         </aside>
       </div>

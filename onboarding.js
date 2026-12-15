@@ -5,82 +5,41 @@ const FIREBASE_AUTH_CDN = 'https://www.gstatic.com/firebasejs/11.4.0/firebase-au
 
 const AMBIENT_COLUMNS = [
   [
-    { ln: '01', text: 'CASE_FILE = "SB-1974-09"', cls: 'tok-str' },
-    { ln: '02', text: 'def audit_bounds(samples):', cls: 'tok-fn' },
+    { ln: '01', text: 'CASE_FILE = "SB-1974-09"', cls: 'tok-cmt' },
+    { ln: '02', text: 'def audit_bounds(samples):', cls: 'tok-kw', kwPrefix: 'def ' },
     { ln: '03', text: '    # scan arithmetic & boundary ops', cls: 'tok-cmt' },
     { ln: '04', text: '    flagged = []', cls: '' },
     { ln: '05', text: '    for idx, val in enumerate(samples):', cls: 'tok-kw' },
-    { ln: '06', text: '        if val is None:', cls: 'tok-kw' },
-    { ln: '07', text: '            continue', cls: 'tok-kw' },
-    { ln: '08', text: '        if val < 0 or val > 100:', cls: 'tok-kw' },
-    { ln: '09', text: '            flagged.append((idx, val))', cls: '' },
-    { ln: '10', text: '    return flagged', cls: 'tok-kw' },
-    { ln: '11', text: '', cls: '' },
-    { ln: '12', text: '# EXAMINER: ALL TIMESTAMPS UTC', cls: 'tok-cmt' },
-    { ln: '13', text: 'TOLERANCE = 0.0001', cls: 'tok-num' },
-    { ln: '14', text: 'def check_ledger(rows, limit):', cls: 'tok-fn' },
-    { ln: '15', text: '    total = 0', cls: 'tok-num' },
-    { ln: '16', text: '    for r in rows:', cls: 'tok-kw' },
-    { ln: '17', text: '        if r["verified"] is True:', cls: 'tok-kw' },
-    { ln: '18', text: '            total += r["amount"]', cls: '' },
-    { ln: '19', text: '    return total <= limit', cls: 'tok-kw' },
-    { ln: '20', text: '', cls: '' },
-    { ln: '21', text: 'ASSERT_CASES = [100, 250, 50, 80]', cls: 'tok-num' },
-    { ln: '22', text: 'STAGE_HASH = "e4b9a02f"', cls: 'tok-str' },
-    { ln: '23', text: 'TRACE_MODE = False', cls: 'tok-kw' },
-    { ln: '24', text: 'MAX_MUTATIONS = 3', cls: 'tok-num' },
+    { ln: '06', text: '        if val < 0 or val > 100:', cls: 'tok-kw' },
+    { ln: '07', text: '            flagged.append((idx, val))', cls: '' },
+    { ln: '08', text: '    return flagged', cls: 'tok-kw' },
+    { ln: '09', text: '', cls: '' },
+    { ln: '10', text: 'def discount(price, rate):', cls: 'tok-kw' },
+    { ln: '11', text: '    if rate <= 0 or rate > 1:  # <-- TAMPERED', cls: 'tok-tampered' },
+    { ln: '12', text: '        return None', cls: 'tok-kw' },
+    { ln: '13', text: '    return price * (1 - rate)', cls: 'tok-kw' },
   ],
   [
     { ln: '25', text: '# LAB RUN: PYODIDE SANDBOXED WORKER', cls: 'tok-cmt' },
-    { ln: '26', text: 'def slice_window(seq, start, end):', cls: 'tok-fn' },
-    { ln: '27', text: '    if start < 0 or end > len(seq):', cls: 'tok-kw' },
-    { ln: '28', text: '        return []', cls: 'tok-kw' },
-    { ln: '29', text: '    return seq[start:end]', cls: 'tok-kw' },
-    { ln: '30', text: '', cls: '' },
-    { ln: '31', text: 'def clamp_ratio(x):', cls: 'tok-fn' },
-    { ln: '32', text: '    if x < 0.0:', cls: 'tok-kw' },
-    { ln: '33', text: '        return 0.0', cls: 'tok-num' },
-    { ln: '34', text: '    if x > 1.0:', cls: 'tok-kw' },
-    { ln: '35', text: '        return 1.0', cls: 'tok-num' },
-    { ln: '36', text: '    return x', cls: 'tok-kw' },
-    { ln: '37', text: '', cls: '' },
-    { ln: '38', text: '# WITNESS NOTE: BOUNDARY DRIFT AT 0', cls: 'tok-cmt' },
-    { ln: '39', text: 'ENGINE_SEED = 1974', cls: 'tok-num' },
-    { ln: '40', text: 'EVIDENCE_SEAL = "INTACT"', cls: 'tok-str' },
-    { ln: '41', text: 'def checksum(items):', cls: 'tok-fn' },
-    { ln: '42', text: '    acc = 1', cls: 'tok-num' },
-    { ln: '43', text: '    for item in items:', cls: 'tok-kw' },
-    { ln: '44', text: '        acc = (acc * 31 + item) % 997', cls: 'tok-num' },
-    { ln: '45', text: '    return acc', cls: 'tok-kw' },
-    { ln: '46', text: '', cls: '' },
-    { ln: '47', text: 'PROTOCOL = "VIVA-01"', cls: 'tok-str' },
-    { ln: '48', text: 'STATUS = "QUARANTINED"', cls: 'tok-str' },
+    { ln: '26', text: 'def slice_window(seq, start, end):', cls: 'tok-kw' },
+    { ln: '27', text: '    if start < 0:', cls: 'tok-kw' },
+    { ln: '28', text: '        start = 0', cls: '' },
+    { ln: '29', text: '    if end > len(seq):', cls: 'tok-kw' },
+    { ln: '30', text: '        end = len(seq)', cls: '' },
+    { ln: '31', text: '    return seq[start:end]', cls: 'tok-kw' },
+    { ln: '32', text: '', cls: '' },
+    { ln: '33', text: '# WITNESS NOTE: BOUNDARY DRIFT AT 0', cls: 'tok-witness' },
+    { ln: '34', text: 'print(discount(80, 0)) # expected 80.0, got None', cls: 'tok-str' },
   ],
   [
-    { ln: '49', text: 'def normalize_score(raw, max_pts):', cls: 'tok-fn' },
+    { ln: '49', text: 'def normalize_score(raw, max_pts):', cls: 'tok-kw' },
     { ln: '50', text: '    if max_pts <= 0:', cls: 'tok-kw' },
     { ln: '51', text: '        return None', cls: 'tok-kw' },
     { ln: '52', text: '    return round(raw / max_pts, 4)', cls: 'tok-kw' },
     { ln: '53', text: '', cls: '' },
-    { ln: '54', text: '# DOSSIER CHAIN OF CUSTODY', cls: 'tok-cmt' },
-    { ln: '55', text: 'AGENTS = ("PY", "JS", "CPP")', cls: 'tok-str' },
-    { ln: '56', text: 'TIMEOUT_MS = 2500', cls: 'tok-num' },
-    { ln: '57', text: 'def pair_diff(a, b):', cls: 'tok-fn' },
-    { ln: '58', text: '    if len(a) != len(b):', cls: 'tok-kw' },
-    { ln: '59', text: '        return -1', cls: 'tok-num' },
-    { ln: '60', text: '    return sum(x != y for x, y in zip(a, b))', cls: 'tok-kw' },
-    { ln: '61', text: '', cls: '' },
-    { ln: '62', text: '# SEAL: DO NOT DISTRIBUTE KEYS', cls: 'tok-cmt' },
-    { ln: '63', text: 'CLEARANCE = "GUEST_OR_AUTH"', cls: 'tok-str' },
-    { ln: '64', text: 'def is_valid_port(port):', cls: 'tok-fn' },
-    { ln: '65', text: '    return 1 <= port <= 65535', cls: 'tok-kw' },
-    { ln: '66', text: '', cls: '' },
-    { ln: '67', text: 'EXAMINER_ID = "LAB-4B"', cls: 'tok-str' },
-    { ln: '68', text: 'LOG_LEVEL = "STRICT"', cls: 'tok-str' },
-    { ln: '69', text: 'SAMPLE_RATE = 0.2', cls: 'tok-num' },
-    { ln: '70', text: 'OUTPUT_MATCH = False', cls: 'tok-kw' },
-    { ln: '71', text: 'RETRY_ALLOWED = True', cls: 'tok-kw' },
-    { ln: '72', text: '# END DOSSIER EXCERPT', cls: 'tok-cmt' },
+    { ln: '54', text: '# DOSSIER: DECLASSIFIED 1974', cls: 'tok-cmt' },
+    { ln: '55', text: '# STATUS: TAMPERING SUSPECTED', cls: 'tok-cmt' },
+    { ln: '56', text: '# RUNNER: ISOLATED WORKER', cls: 'tok-cmt' },
   ],
 ];
 
@@ -89,69 +48,63 @@ const SUSPECT_LINES = [
     ln: '01',
     tokens: [
       { text: 'def ', cls: 'tok-kw' },
-      { text: 'discount', cls: 'tok-fn' },
-      { text: '(price, rate):', cls: '' },
+      { text: 'discount(price, rate):', cls: '' },
     ],
     raw: 'def discount(price, rate):',
-    note: '[EX-01] SIGNATURE MATCH',
+    note: '',
     sabotaged: false,
   },
   {
     ln: '02',
     tokens: [{ text: '    # expected: 0.0 <= rate <= 1.0 is valid', cls: 'tok-cmt' }],
     raw: '    # expected: 0.0 <= rate <= 1.0 is valid',
-    note: '[EX-02] SPEC NOTE',
+    note: '',
     sabotaged: false,
   },
   {
     ln: '03',
     tokens: [
-      { text: '    if ', cls: 'tok-kw' },
-      { text: 'rate <= ', cls: '' },
-      { text: '0', cls: 'tok-num' },
-      { text: ' or ', cls: 'tok-kw' },
-      { text: 'rate > ', cls: '' },
-      { text: '1', cls: 'tok-num' },
-      { text: ':', cls: '' },
+      { text: '    ', cls: '' },
+      { text: 'if', cls: 'tok-kw' },
+      { text: ' rate <= 0 ', cls: '' },
+      { text: 'or', cls: 'tok-kw' },
+      { text: ' rate > 1:', cls: '' },
     ],
     raw: '    if rate <= 0 or rate > 1:',
-    note: '[EX-03] TAMPERED: <= REJECTS RATE 0',
+    note: 'INSPECT LINE',
     sabotaged: true,
   },
   {
     ln: '04',
     tokens: [
-      { text: '        return ', cls: 'tok-kw' },
+      { text: '        ', cls: '' },
+      { text: 'return', cls: 'tok-kw' },
+      { text: ' ', cls: '' },
       { text: 'None', cls: 'tok-kw' },
     ],
     raw: '        return None',
-    note: '[EX-04] EARLY RETURN',
+    note: '',
     sabotaged: false,
   },
   {
     ln: '05',
     tokens: [
-      { text: '    return ', cls: 'tok-kw' },
-      { text: 'price * (', cls: '' },
-      { text: '1', cls: 'tok-num' },
-      { text: ' - rate)', cls: '' },
+      { text: '    ', cls: '' },
+      { text: 'return', cls: 'tok-kw' },
+      { text: ' price * (1 - rate)', cls: '' },
     ],
     raw: '    return price * (1 - rate)',
-    note: '[EX-05] ARITHMETIC CLEAN',
+    note: '',
     sabotaged: false,
   },
   {
     ln: '06',
     tokens: [
-      { text: 'print(discount(', cls: '' },
-      { text: '80', cls: 'tok-num' },
-      { text: ', ', cls: '' },
-      { text: '0', cls: 'tok-num' },
-      { text: '))  ', cls: '' },
+      { text: 'print(discount(80, 0)) ', cls: '' },
       { text: '# expected 80.0, got None', cls: 'tok-cmt' },
     ],
-    raw: 'print(discount(80, 0))  # expected 80.0, got None',
-    note: '[EX-06] FAILING CASE',
+    raw: 'print(discount(80, 0)) # expected 80.0, got None',
+    note: '',
     sabotaged: false,
   },
 ];
@@ -163,6 +116,7 @@ const lensLayer = document.getElementById('scene-lens-layer');
 const exhibitPaperCard = document.getElementById('exhibit-paper-card');
 const exhibitPaperRows = document.getElementById('exhibit-paper-rows');
 const clueStatus = document.getElementById('crime-clue-status');
+const caseStatusChip = document.getElementById('case-status-chip');
 const sceneStampSlot = document.getElementById('scene-stamp-slot');
 
 const authSessionBanner = document.getElementById('auth-session-banner');
@@ -183,6 +137,8 @@ const authGuestBtn = document.getElementById('auth-guest-btn');
 const passClearedSlot = document.getElementById('pass-cleared-slot');
 
 let lensClueStatus = null;
+let lensCaseChip = null;
+let lensExhibitBadge = null;
 let lensForegroundGrid = null;
 let authMode = 'signin';
 let firebaseAuth = null;
@@ -249,7 +205,7 @@ function parkLensOnSabotage() {
     focusLensOnElement(targetHit);
   } else if (gate) {
     const rect = gate.getBoundingClientRect();
-    setLensPositionPx(rect.width * 0.28 || 320, rect.height * 0.56 || 420);
+    setLensPositionPx(rect.width * 0.34 || 420, rect.height * 0.56 || 420);
   }
 }
 
@@ -277,6 +233,16 @@ function buildBackdropGrid(highlighted) {
       const txt = document.createElement('span');
       if (highlighted && entry.cls) {
         txt.className = entry.cls;
+      } else if (!highlighted && entry.cls === 'tok-tampered') {
+        txt.textContent = entry.text.replace('  # <-- TAMPERED', '');
+        row.append(ln, txt);
+        col.appendChild(row);
+        return;
+      } else if (!highlighted && entry.cls === 'tok-str') {
+        txt.textContent = 'print(discount(80, 0))';
+        row.append(ln, txt);
+        col.appendChild(row);
+        return;
       }
       txt.textContent = entry.text;
 
@@ -298,8 +264,8 @@ function buildPaperBackdrop() {
   paperLayer.replaceChildren(canvas);
 }
 
-function createCodeRowContent(line, highlighted) {
-  const left = document.createElement('div');
+function createCodeRowContent(line, { forLens = false } = {}) {
+  const left = document.createElement('span');
   left.className = 'scene-code-left';
 
   const ln = document.createElement('span');
@@ -308,60 +274,81 @@ function createCodeRowContent(line, highlighted) {
 
   const code = document.createElement('span');
   code.className = 'scene-code-text';
-  if (highlighted) {
-    line.tokens.forEach((tok) => {
-      if (tok.cls) {
-        const span = document.createElement('span');
-        span.className = tok.cls;
-        span.textContent = tok.text;
-        code.appendChild(span);
-      } else {
-        code.appendChild(document.createTextNode(tok.text));
-      }
-    });
-  } else {
-    code.textContent = line.raw;
-  }
+  line.tokens.forEach((tok) => {
+    if (tok.cls) {
+      const span = document.createElement('span');
+      span.className = tok.cls;
+      span.textContent = tok.text;
+      code.appendChild(span);
+    } else {
+      code.appendChild(document.createTextNode(tok.text));
+    }
+  });
 
   left.append(ln, code);
 
-  const note = document.createElement('span');
-  note.className = 'scene-examiner-note';
-  note.textContent = line.note;
+  if (line.sabotaged) {
+    const badge = document.createElement('span');
+    badge.className = 'exhibit-badge';
+    if (!forLens) {
+      badge.id = 'exhibit-badge';
+    } else {
+      lensExhibitBadge = badge;
+    }
+    badge.textContent = line.note || 'INSPECT LINE';
+    return [left, badge];
+  }
 
-  return [left, note];
+  return [left];
 }
 
 function buildExhibitPaperRows() {
   if (!exhibitPaperRows) return;
-  const buttons = SUSPECT_LINES.map((line) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'crime-line-hit scene-code-row';
-    btn.dataset.ln = line.ln;
-    btn.dataset.sabotaged = line.sabotaged ? 'true' : 'false';
-    btn.setAttribute('aria-label', `Inspect line ${line.ln}: ${line.raw.trim()}`);
-    btn.append(...createCodeRowContent(line, false));
+  const rows = SUSPECT_LINES.map((line) => {
+    if (line.sabotaged) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'sabotaged-line-btn';
+      btn.className = 'crime-line-hit scene-code-row is-sabotaged-target';
+      btn.dataset.ln = line.ln;
+      btn.dataset.sabotaged = 'true';
+      btn.setAttribute('aria-label', `Inspect line ${line.ln}: ${line.raw.trim()}`);
+      btn.append(...createCodeRowContent(line, { forLens: false }));
 
-    btn.addEventListener('focus', () => {
+      btn.addEventListener('focus', () => {
+        pointerActive = true;
+        lastPointerTime = performance.now();
+        focusLensOnElement(btn);
+        lensLayer
+          ?.querySelector(`.scene-code-row[data-ln="${line.ln}"]`)
+          ?.classList.add('is-focused-row');
+      });
+      btn.addEventListener('blur', () => {
+        lensLayer
+          ?.querySelector(`.scene-code-row[data-ln="${line.ln}"]`)
+          ?.classList.remove('is-focused-row');
+      });
+      btn.addEventListener('click', () => handleLineInspect(line, btn));
+      return btn;
+    }
+
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'crime-line-hit scene-code-row';
+    row.dataset.ln = line.ln;
+    row.dataset.sabotaged = 'false';
+    row.setAttribute('aria-label', `Inspect line ${line.ln}: ${line.raw.trim()}`);
+    row.append(...createCodeRowContent(line, { forLens: false }));
+    row.addEventListener('focus', () => {
       pointerActive = true;
       lastPointerTime = performance.now();
-      focusLensOnElement(btn);
-      lensLayer
-        ?.querySelector(`.scene-code-row[data-ln="${line.ln}"]`)
-        ?.classList.add('is-focused-row');
+      focusLensOnElement(row);
     });
-    btn.addEventListener('blur', () => {
-      lensLayer
-        ?.querySelector(`.scene-code-row[data-ln="${line.ln}"]`)
-        ?.classList.remove('is-focused-row');
-    });
-
-    btn.addEventListener('click', () => handleLineInspect(line, btn));
-    return btn;
+    row.addEventListener('click', () => handleLineInspect(line, row));
+    return row;
   });
 
-  exhibitPaperRows.replaceChildren(...buttons);
+  exhibitPaperRows.replaceChildren(...rows);
 }
 
 function buildLensLayer() {
@@ -377,12 +364,34 @@ function buildLensLayer() {
   const leftMirror = document.createElement('div');
   leftMirror.className = 'onboarding-left';
 
-  const heroMirror = document.createElement('div');
+  const folderMirror = document.createElement('div');
+  folderMirror.className = 'folder-block';
+
+  const tabMirror = document.createElement('div');
+  tabMirror.className = 'folder-tab folder-tab--lens';
+  const dotMirror = document.createElement('span');
+  dotMirror.className = 'folder-tab-dot';
+  const tabLabel = document.createElement('span');
+  tabLabel.textContent = 'FOLDER SB-1974-09';
+  tabMirror.append(dotMirror, tabLabel);
+
+  const heroMirror = document.createElement('article');
   heroMirror.className = 'onboarding-hero onboarding-hero--lens';
 
-  const kicker = document.createElement('p');
+  const heroHead = document.createElement('div');
+  heroHead.className = 'onboarding-hero-head';
+
+  const kicker = document.createElement('span');
   kicker.className = 'onboarding-kicker';
   kicker.textContent = 'EVIDENCE FILE // SABOTEUR LAB';
+
+  const chipMirror = document.createElement('span');
+  chipMirror.className = 'case-status-chip';
+  chipMirror.dataset.state = 'suspect';
+  chipMirror.textContent = 'TAMPERING SUSPECTED';
+  lensCaseChip = chipMirror;
+
+  heroHead.append(kicker, chipMirror);
 
   const headline = document.createElement('h2');
   headline.className = 'onboarding-headline';
@@ -390,23 +399,32 @@ function buildLensLayer() {
 
   const sub = document.createElement('p');
   sub.className = 'onboarding-sub';
-  sub.textContent = 'Find the sabotaged line.';
+  sub.textContent = 'Find the sabotaged line. Fix it. Verify clean.';
 
+  const clueBar = document.createElement('div');
+  clueBar.className = 'onboarding-clue-bar';
   const clueMirror = document.createElement('p');
   clueMirror.className = 'crime-clue-status';
   clueMirror.textContent =
     clueStatus?.textContent?.trim() ||
     'SWEEP MAGNIFIER OVER THE CODE · CLICK OR TAB TO THE SABOTAGED LINE';
   lensClueStatus = clueMirror;
+  clueBar.appendChild(clueMirror);
 
-  heroMirror.append(kicker, headline, sub, clueMirror);
+  heroMirror.append(heroHead, headline, sub, clueBar);
+  folderMirror.append(tabMirror, heroMirror);
 
-  const suspectBox = document.createElement('div');
+  const suspectBox = document.createElement('article');
   suspectBox.className = 'scene-suspect-box scene-suspect-box--lens';
 
-  const suspectHeader = document.createElement('div');
+  const suspectHeader = document.createElement('header');
   suspectHeader.className = 'scene-suspect-header';
-  suspectHeader.textContent = 'EXHIBIT A // SRC / user_function.py — INSPECT BOUNDARY LOGIC';
+  const headerText = document.createElement('span');
+  headerText.textContent = 'EXHIBIT A // SRC / USER_FUNCTION.PY — INSPECT BOUNDARY LOGIC';
+  const linesPill = document.createElement('span');
+  linesPill.className = 'exhibit-lines-pill';
+  linesPill.textContent = '6 LINES';
+  suspectHeader.append(headerText, linesPill);
 
   const suspectRows = document.createElement('div');
   suspectRows.className = 'scene-suspect-rows';
@@ -418,12 +436,12 @@ function buildLensLayer() {
     if (line.sabotaged) {
       row.classList.add('is-sabotaged-line');
     }
-    row.append(...createCodeRowContent(line, true));
+    row.append(...createCodeRowContent(line, { forLens: true }));
     suspectRows.appendChild(row);
   });
 
   suspectBox.append(suspectHeader, suspectRows);
-  leftMirror.append(heroMirror, suspectBox);
+  leftMirror.append(folderMirror, suspectBox);
 
   const rightSpacer = document.createElement('div');
   rightSpacer.className = 'lens-pass-spacer';
@@ -460,7 +478,7 @@ function slamCrimeVerifiedStamp() {
   overlay.append(sweep, sizer);
   sceneStampSlot.appendChild(overlay);
 
-  playTone(880, 0.18, 0.08);
+  playTone(880, 0.2, 0.08);
 
   window.setTimeout(() => {
     stamp.classList.remove('is-dropping');
@@ -491,11 +509,26 @@ function handleLineInspect(line, btn) {
     sceneVerified = true;
     document.querySelectorAll(`.scene-code-row[data-ln="${line.ln}"]`).forEach((row) => {
       row.classList.add('is-verified-row');
-      const note = row.querySelector('.scene-examiner-note');
-      if (note) {
-        note.textContent = '[VERIFIED] <= REJECTED ZERO';
-      }
     });
+
+    for (const badge of [document.getElementById('exhibit-badge'), lensExhibitBadge]) {
+      if (!badge) continue;
+      badge.textContent = 'VERIFIED BUG';
+      badge.dataset.state = 'verified';
+      badge.classList.remove('animate-stamp-slam');
+      void badge.offsetWidth;
+      badge.classList.add('animate-stamp-slam');
+    }
+
+    for (const chip of [caseStatusChip, lensCaseChip]) {
+      if (!chip) continue;
+      chip.textContent = 'BUG FOUND · READY';
+      chip.dataset.state = 'verified';
+      chip.classList.remove('animate-stamp-slam');
+      void chip.offsetWidth;
+      chip.classList.add('animate-stamp-slam');
+    }
+
     setClueStatusText(
       'VERIFIED — LINE 03 SABOTAGE FOUND (<= REJECTS RATE 0). SIGN IN OR CONTINUE AS GUEST.',
       'verified'
@@ -646,7 +679,6 @@ function setAuthBusy(busy) {
   if (authSignoutBtn) authSignoutBtn.disabled = busy;
   if (tabSignIn) tabSignIn.disabled = busy;
   if (tabSignUp) tabSignUp.disabled = busy;
-  // Guest entry remains available even when auth requests fail or Firebase cannot load
 }
 
 function setAuthMode(mode) {
@@ -766,7 +798,7 @@ async function initFirebaseAuth() {
 
     const [appMod, authMod] = await withTimeout(
       Promise.all([import(FIREBASE_APP_CDN), import(FIREBASE_AUTH_CDN)]),
-      6500,
+      6500
     );
 
     const existingApps = appMod.getApps();
@@ -787,7 +819,7 @@ async function initFirebaseAuth() {
     if (authGoogleBtn) authGoogleBtn.disabled = true;
     if (authSubmitBtn) authSubmitBtn.disabled = true;
     showOfflineNote(
-      'Firebase Auth could not load (offline or blocked). You can still continue as guest below.',
+      'Firebase Auth could not load (offline or blocked). You can still continue as guest below.'
     );
   }
 }

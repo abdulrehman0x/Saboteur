@@ -485,3 +485,101 @@ export function resetStreakStats(storage = globalThis.localStorage) {
   return saveSaboteurStats(stats, storage);
 }
 
+export function formatBugKindTag(bug) {
+  const kind = String(bug?.kind || '').toLowerCase();
+  if (kind === 'comparison') return 'BOUNDARY';
+  if (kind === 'boolean') return 'LOGIC OP';
+  if (kind === 'off_by_one') return 'OFF-BY-ONE';
+  if (kind === 'equality') return 'EQUALITY';
+  if (kind === 'identity') return 'IDENTITY';
+  if (kind === 'arithmetic') return 'ARITHMETIC';
+  if (kind === 'prepared sample') return 'SAMPLE';
+  if (kind === 'ai') return 'AI';
+  return 'LOGIC';
+}
+
+export function getRankLabel(streak) {
+  return Number(streak) >= 5 ? 'SENIOR EXAMINER' : 'EXAMINER';
+}
+
+export function extractCaseTitle(source, language = 'python') {
+  const text = String(source ?? '');
+  let match = null;
+  if (language === 'python') {
+    match = text.match(/^\s*def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/m);
+  } else if (language === 'javascript') {
+    match =
+      text.match(/^\s*(?:async\s+)?function\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/m) ||
+      text.match(/^\s*(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:\(|async\b)/m);
+  } else if (language === 'cpp') {
+    const matches = [...text.matchAll(/^\s*(?:[A-Za-z_][\w:<>*&\s]+?)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\([^;]*\)\s*\{/gm)];
+    const nonMain = matches.find((m) => m[1] !== 'main');
+    match = nonMain || matches[0] || null;
+  }
+  if (match && match[1]) {
+    return match[1].toUpperCase().slice(0, 24);
+  }
+  return String(language || 'SCRIPT').toUpperCase();
+}
+
+export const HISTORY_STORAGE_KEY = 'saboteur_history_v1';
+const MAX_HISTORY_ENTRIES = 15;
+
+export function sanitizeCaseHistory(raw) {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const clean = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') {
+      continue;
+    }
+    const caseId = typeof item.caseId === 'string' && item.caseId.trim() ? item.caseId.trim().slice(0, 24) : 'SB-CASE';
+    const title = typeof item.title === 'string' && item.title.trim() ? item.title.trim().slice(0, 32) : 'SCRIPT';
+    const difficulty = normalizeDifficulty(item.difficulty);
+    const bugCount =
+      typeof item.bugCount === 'number' && Number.isFinite(item.bugCount) && item.bugCount >= 1
+        ? Math.floor(item.bugCount)
+        : 1;
+    const elapsedSec =
+      typeof item.elapsedSec === 'number' && Number.isFinite(item.elapsedSec) && item.elapsedSec >= 0
+        ? Math.floor(item.elapsedSec)
+        : 0;
+    const status = item.status === 'DECLASSIFIED' ? 'DECLASSIFIED' : 'VERIFIED';
+    clean.push({ caseId, title, difficulty, bugCount, elapsedSec, status });
+    if (clean.length >= MAX_HISTORY_ENTRIES) {
+      break;
+    }
+  }
+  return clean;
+}
+
+export function loadCaseHistory(storage = globalThis.localStorage) {
+  try {
+    if (!storage || typeof storage.getItem !== 'function') {
+      return [];
+    }
+    const raw = storage.getItem(HISTORY_STORAGE_KEY);
+    if (!raw) {
+      return [];
+    }
+    return sanitizeCaseHistory(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+export function recordCaseHistoryEntry(entry, storage = globalThis.localStorage) {
+  const existing = loadCaseHistory(storage);
+  const next = sanitizeCaseHistory([entry, ...existing]).slice(0, MAX_HISTORY_ENTRIES);
+  try {
+    if (storage && typeof storage.setItem === 'function') {
+      storage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // Ignore storage quota or privacy-mode errors
+  }
+  return next;
+}
+
+

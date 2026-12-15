@@ -21,6 +21,12 @@ import {
   loadSaboteurStats,
   recordSolvedRoundStats,
   resetStreakStats,
+  formatBugKindTag,
+  getRankLabel,
+  extractCaseTitle,
+  HISTORY_STORAGE_KEY,
+  loadCaseHistory,
+  recordCaseHistoryEntry,
 } from './app-utils.js';
 import * as acorn from 'acorn';
 import { createJavascriptAdapter } from './adapters/javascript.js';
@@ -257,17 +263,27 @@ test('DOM and CSS retain onboarding two-column card layout, unobstructed lens, c
   assert.doesNotMatch(html, /window\.alert/);
 
   // Onboarding two-column in-flow exhibit below hero, opaque cards, lens above hero/exhibit
-  assert.match(html, /id="onboarding-hero"[^>]*>[\s\S]*id="exhibit-paper-card"/);
+  assert.match(html, /class="folder-tab"[\s\S]*FOLDER SB-1974-09[\s\S]*id="onboarding-hero"[^>]*>[\s\S]*id="exhibit-paper-card"/);
   assert.doesNotMatch(html, /id="scene-hit-layer"/);
+  assert.match(css, /--paper:\s*#F1E2B2;/);
+  assert.match(css, /--code-bg:\s*#1A1814;/);
+  assert.match(css, /--electric:\s*#E07A00;/);
   assert.match(css, /\.scene-paper-layer[\s\S]*z-index:\s*1;/);
-  assert.match(css, /\.onboarding-hero\s*\{[\s\S]*z-index:\s*3;[\s\S]*background-color:\s*var\(--paper\)/);
+  assert.match(css, /\.onboarding-hero\s*\{[\s\S]*z-index:\s*3;[\s\S]*background-color:\s*var\(--paper-raised\)/);
   assert.match(css, /\.scene-suspect-box\s*\{[\s\S]*z-index:\s*3;[\s\S]*background-color:\s*var\(--paper-raised\)/);
   assert.match(css, /\.scene-lens-layer\s*\{[\s\S]*z-index:\s*7;/);
   assert.match(css, /\.lens-reticle\s*\{[\s\S]*z-index:\s*8;/);
   assert.match(css, /\.access-pass\s*\{[\s\S]*z-index:\s*12;[\s\S]*background-color:\s*var\(--paper-raised\)/);
   assert.match(css, /@media \(max-width:\s*1220px\),\s*\(max-height:\s*700px\)/);
 
-  // Wiring check in app.js
+  // Five-screen workspace & Investigator Dossier wiring checks
+  assert.match(html, /id="status-pill-text"/);
+  assert.match(html, /id="editor-status-tag"/);
+  assert.match(html, /id="evidence-strip"/);
+  assert.match(html, /id="verify-line-bar"/);
+  assert.match(html, /id="open-history-btn"/);
+  assert.match(html, /id="history-drawer"[^>]*hidden/);
+  assert.match(html, /id="inline-state-stamp"/);
   assert.match(appJs, /els\.inputsBlock\.hidden\s*=\s*shouldHideInputsBox\(activeRound\)/);
   assert.match(appJs, /els\.breakCodeBtn\.disabled\s*=\s*isOperationInFlight\s*\|\|\s*roundActive/);
   assert.match(appJs, /SABOTAGE_STAMP_TIMINGS\.removeMs/);
@@ -275,6 +291,7 @@ test('DOM and CSS retain onboarding two-column card layout, unobstructed lens, c
   assert.match(html, /id="next-case-btn"[^>]*>Next case</);
   assert.match(appJs, /recordSolvedRoundStats/);
   assert.match(appJs, /resetStreakStats/);
+  assert.match(appJs, /recordCaseHistoryEntry/);
   assert.match(appJs, /handleNextCaseClick/);
 });
 
@@ -312,4 +329,50 @@ test('Solve stats save only bestTimes and streak in localStorage and reset strea
   assert.deepEqual(Object.keys(saved).sort(), ['bestTimes', 'streak']);
   assert.deepEqual(loadSaboteurStats(mockStorage), afterGiveUp);
 });
+
+test('Investigator Dossier helpers format bug tags, ranks, titles, and sanitize local case history', () => {
+  assert.equal(formatBugKindTag({ kind: 'comparison' }), 'BOUNDARY');
+  assert.equal(formatBugKindTag({ kind: 'boolean' }), 'LOGIC OP');
+  assert.equal(formatBugKindTag({ kind: 'off_by_one' }), 'OFF-BY-ONE');
+  assert.equal(getRankLabel(4), 'EXAMINER');
+  assert.equal(getRankLabel(5), 'SENIOR EXAMINER');
+
+  assert.equal(extractCaseTitle('def discount(price, rate):\n  return price', 'python'), 'DISCOUNT');
+  assert.equal(extractCaseTitle('function auditBounds(x) { return x; }', 'javascript'), 'AUDITBOUNDS');
+  assert.equal(
+    extractCaseTitle('int ticket_price(int age) { return 1; }\nint main() { return 0; }', 'cpp'),
+    'TICKET_PRICE'
+  );
+
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+  };
+
+  for (let i = 1; i <= 18; i++) {
+    recordCaseHistoryEntry(
+      {
+        caseId: `SB-${String(i).padStart(3, '0')}`,
+        title: 'DISCOUNT',
+        difficulty: i % 2 === 0 ? 'hard' : 'easy',
+        bugCount: i % 2 === 0 ? 3 : 1,
+        elapsedSec: i * 5,
+        status: i === 18 ? 'DECLASSIFIED' : 'VERIFIED',
+        source: 'secret source must not persist',
+        apiKey: 'AIzaShouldNotPersist',
+      },
+      mockStorage
+    );
+  }
+
+  const saved = loadCaseHistory(mockStorage);
+  assert.equal(saved.length, 15);
+  assert.equal(saved[0].caseId, 'SB-018');
+  assert.equal(saved[0].status, 'DECLASSIFIED');
+  assert.equal('source' in saved[0], false);
+  assert.equal('apiKey' in saved[0], false);
+  assert.equal(store.get(HISTORY_STORAGE_KEY).includes('AIza'), false);
+});
+
 

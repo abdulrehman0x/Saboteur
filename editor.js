@@ -186,11 +186,11 @@ export function createCodeEditor(
         };
         langCompartment = new Compartment();
 
-        // Two colors only (--code-keyword and --code-string), plus --code-text and --code-comment.
+        // Obsidian syntax theme matching --code-bg/#1A1814, --code-keyword/#E09F3E, --code-string/#9BC53D, --code-comment/#9C907E.
         const saboteurHighlight = HighlightStyle.define([
           {
             tag: [tags.function(tags.definition(tags.variableName))],
-            color: '#B5D99C',
+            color: '#E09F3E',
             fontWeight: '700',
           },
           {
@@ -203,16 +203,16 @@ export function createCodeEditor(
               tags.bool,
               tags.null,
             ],
-            color: '#B5D99C',
-            fontWeight: '600',
+            color: '#E09F3E',
+            fontWeight: '700',
           },
           {
             tag: [tags.string, tags.special(tags.string), tags.regexp],
-            color: '#F2D98D',
+            color: '#9BC53D',
           },
           {
             tag: [tags.comment, tags.lineComment, tags.blockComment],
-            color: '#748B7E',
+            color: '#9C907E',
             fontStyle: 'italic',
           },
           {
@@ -227,23 +227,23 @@ export function createCodeEditor(
               tags.operator,
               tags.punctuation,
             ],
-            color: '#EAF3E6',
+            color: '#E8E0D0',
           },
         ]);
 
         const saboteurTheme = EditorView.theme(
           {
             '&': {
-              backgroundColor: '#0A110E',
-              color: '#EAF3E6',
+              backgroundColor: '#1A1814',
+              color: '#E8E0D0',
               height: '100%',
               fontFamily: "'JetBrains Mono', ui-monospace, monospace",
-              fontSize: '18px',
-              lineHeight: '1.6',
+              fontSize: '16px',
+              lineHeight: '1.625',
             },
             '.cm-scroller': {
               scrollbarWidth: 'thin',
-              scrollbarColor: '#748B7E transparent',
+              scrollbarColor: '#504623 transparent',
             },
             '.cm-scroller::-webkit-scrollbar': {
               width: '6px',
@@ -253,19 +253,19 @@ export function createCodeEditor(
               background: 'transparent',
             },
             '.cm-scroller::-webkit-scrollbar-thumb': {
-              background: '#748B7E',
+              background: '#504623',
               borderRadius: '0',
             },
             '.cm-content': {
-              padding: '14px 0',
-              caretColor: '#B5D99C',
+              padding: '20px 0',
+              caretColor: '#E07A00',
             },
             '.cm-line': {
-              padding: '0 16px 0 4px',
+              padding: '0 24px 0 8px',
             },
             '.cm-gutters': {
-              backgroundColor: '#0A110E',
-              color: '#748B7E',
+              backgroundColor: '#1A1814',
+              color: '#9C907E',
               borderRight: '0',
               userSelect: 'none',
             },
@@ -281,27 +281,27 @@ export function createCodeEditor(
               display: 'block',
               width: '4px',
               height: '100%',
-              backgroundColor: '#B5D99C',
+              backgroundColor: '#1E6B43',
             },
             '.cm-lineNumbers .cm-gutterElement': {
-              color: '#748B7E',
-              fontSize: '14px',
+              color: '#9C907E',
+              fontSize: '12px',
               textAlign: 'right',
-              padding: '0 20px 0 12px',
-              minWidth: '48px',
+              padding: '0 18px 0 16px',
+              minWidth: '52px',
             },
             '.cm-activeLine': {
-              backgroundColor: 'rgba(234, 243, 230, 0.05)',
+              backgroundColor: 'rgba(232, 224, 208, 0.05)',
             },
             '.cm-cursor, .cm-dropCursor': {
-              borderLeft: '2px solid #B5D99C',
+              borderLeft: '2px solid #E07A00',
             },
             '&.cm-focused': {
-              outline: '3px solid #B5D99C',
-              outlineOffset: '-3px',
+              outline: '2px solid #E07A00',
+              outlineOffset: '-2px',
             },
             '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
-              backgroundColor: 'rgba(181, 217, 156, 0.25)',
+              backgroundColor: 'rgba(224, 159, 62, 0.24)',
             },
           },
           { dark: true }
@@ -460,17 +460,28 @@ export function createCodeEditor(
       }
       return currentValue;
     },
-    setValue(text) {
+    setValue(text, { resetCursor = false } = {}) {
       currentValue = String(text ?? '');
       verifiedLines = [];
       if (view) {
         const effects = setVerifiedLinesEffect ? [setVerifiedLinesEffect.of([])] : [];
-        view.dispatch({
+        const spec = {
           changes: { from: 0, to: view.state.doc.length, insert: currentValue },
           effects,
-        });
+        };
+        if (resetCursor) {
+          spec.selection = { anchor: 0 };
+        }
+        view.dispatch(spec);
+        if (resetCursor && view.scrollDOM) {
+          view.scrollDOM.scrollTop = 0;
+        }
       } else if (fallbackTextarea) {
         fallbackTextarea.value = currentValue;
+        if (resetCursor) {
+          fallbackTextarea.setSelectionRange(0, 0);
+          fallbackTextarea.scrollTop = 0;
+        }
       }
       notifyChange();
     },
