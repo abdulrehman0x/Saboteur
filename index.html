@@ -287,9 +287,9 @@
               <h2 class="onboarding-headline">Someone tampered with your code.</h2>
               <p class="onboarding-sub">Find the sabotaged line. Fix it. Verify clean.</p>
               <div class="onboarding-clue-bar">
-                <span class="material-symbols-outlined clue-search-icon" aria-hidden="true">search</span>
+                <span class="material-symbols-outlined clue-search-icon" aria-hidden="true">flag</span>
                 <p id="crime-clue-status" class="crime-clue-status" aria-live="polite">
-                  SWEEP MAGNIFIER OVER THE CODE · CLICK OR TAB TO THE SABOTAGED LINE
+                  CLICK OR TAB TO THE SABOTAGED LINE IN EXHIBIT A TO VERIFY TAMPERING
                 </p>
               </div>
             </article>
@@ -302,6 +302,7 @@
             </header>
             <div id="exhibit-paper-rows" class="scene-suspect-rows" role="group" aria-label="Inspectable code lines"></div>
           </article>
+          <div id="scene-stamp-slot" class="scene-stamp-slot" aria-hidden="true"></div>
         </div>
 
         <aside class="access-pass" aria-label="Access Pass sign in">
@@ -401,10 +402,6 @@
           <div id="pass-cleared-slot" class="pass-cleared-slot" aria-hidden="true"></div>
         </aside>
       </div>
-
-      <div id="scene-lens-layer" class="scene-layer scene-lens-layer" aria-hidden="true"></div>
-      <div id="lens-reticle" class="lens-reticle" aria-hidden="true"></div>
-      <div id="scene-stamp-slot" class="scene-stamp-slot" aria-hidden="true"></div>
     </section>
 
     <script type="module" src="./app.js"></script>

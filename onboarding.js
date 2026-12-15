@@ -1,4 +1,4 @@
-// Onboarding Gate — Crime Scene Magnifying Lens & Firebase Auth Access Pass
+// Onboarding Gate — Interactive Exhibit Inspection & Firebase Auth Access Pass
 
 const FIREBASE_APP_CDN = 'https://www.gstatic.com/firebasejs/11.4.0/firebase-app.js';
 const FIREBASE_AUTH_CDN = 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
@@ -112,8 +112,6 @@ const SUSPECT_LINES = [
 const gate = document.getElementById('onboarding-gate');
 const appShell = document.getElementById('app-shell');
 const paperLayer = document.getElementById('scene-paper-layer');
-const lensLayer = document.getElementById('scene-lens-layer');
-const exhibitPaperCard = document.getElementById('exhibit-paper-card');
 const exhibitPaperRows = document.getElementById('exhibit-paper-rows');
 const clueStatus = document.getElementById('crime-clue-status');
 const caseStatusChip = document.getElementById('case-status-chip');
@@ -136,10 +134,6 @@ const authOfflineNote = document.getElementById('auth-offline-note');
 const authGuestBtn = document.getElementById('auth-guest-btn');
 const passClearedSlot = document.getElementById('pass-cleared-slot');
 
-let lensClueStatus = null;
-let lensCaseChip = null;
-let lensExhibitBadge = null;
-let lensForegroundGrid = null;
 let authMode = 'signin';
 let firebaseAuth = null;
 let firebaseHelpers = null;
@@ -148,10 +142,6 @@ let isAuthActionInFlight = false;
 let isEntering = false;
 let sceneVerified = false;
 let audioCtx = null;
-
-let driftRaf = null;
-let pointerActive = false;
-let lastPointerTime = 0;
 
 function prefersReducedMotion() {
   return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -180,32 +170,6 @@ function playTone(freqHz, durationSec, peakGain = 0.08) {
     osc.stop(now + durationSec + 0.02);
   } catch {
     // Ignore blocked audio contexts cleanly
-  }
-}
-
-function setLensPositionPx(x, y) {
-  if (!gate) return;
-  gate.style.setProperty('--lens-x', `${Math.round(x)}px`);
-  gate.style.setProperty('--lens-y', `${Math.round(y)}px`);
-}
-
-function focusLensOnElement(el) {
-  if (!gate || !el) return;
-  const gateRect = gate.getBoundingClientRect();
-  const rect = el.getBoundingClientRect();
-  if (!gateRect.width || !rect.width) return;
-  const cx = rect.left - gateRect.left + Math.min(rect.width * 0.45, 220);
-  const cy = rect.top - gateRect.top + rect.height / 2;
-  setLensPositionPx(cx, cy);
-}
-
-function parkLensOnSabotage() {
-  const targetHit = exhibitPaperRows?.querySelector('[data-sabotaged="true"]');
-  if (targetHit) {
-    focusLensOnElement(targetHit);
-  } else if (gate) {
-    const rect = gate.getBoundingClientRect();
-    setLensPositionPx(rect.width * 0.34 || 420, rect.height * 0.56 || 420);
   }
 }
 
@@ -264,7 +228,7 @@ function buildPaperBackdrop() {
   paperLayer.replaceChildren(canvas);
 }
 
-function createCodeRowContent(line, { forLens = false } = {}) {
+function createCodeRowContent(line) {
   const left = document.createElement('span');
   left.className = 'scene-code-left';
 
@@ -290,11 +254,7 @@ function createCodeRowContent(line, { forLens = false } = {}) {
   if (line.sabotaged) {
     const badge = document.createElement('span');
     badge.className = 'exhibit-badge';
-    if (!forLens) {
-      badge.id = 'exhibit-badge';
-    } else {
-      lensExhibitBadge = badge;
-    }
+    badge.id = 'exhibit-badge';
     badge.textContent = line.note || 'INSPECT LINE';
     return [left, badge];
   }
@@ -305,151 +265,23 @@ function createCodeRowContent(line, { forLens = false } = {}) {
 function buildExhibitPaperRows() {
   if (!exhibitPaperRows) return;
   const rows = SUSPECT_LINES.map((line) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.ln = line.ln;
+    btn.dataset.sabotaged = String(Boolean(line.sabotaged));
+    btn.setAttribute('aria-label', `Inspect line ${line.ln}: ${line.raw.trim()}`);
     if (line.sabotaged) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
       btn.id = 'sabotaged-line-btn';
       btn.className = 'crime-line-hit scene-code-row is-sabotaged-target';
-      btn.dataset.ln = line.ln;
-      btn.dataset.sabotaged = 'true';
-      btn.setAttribute('aria-label', `Inspect line ${line.ln}: ${line.raw.trim()}`);
-      btn.append(...createCodeRowContent(line, { forLens: false }));
-
-      btn.addEventListener('focus', () => {
-        pointerActive = true;
-        lastPointerTime = performance.now();
-        focusLensOnElement(btn);
-        lensLayer
-          ?.querySelector(`.scene-code-row[data-ln="${line.ln}"]`)
-          ?.classList.add('is-focused-row');
-      });
-      btn.addEventListener('blur', () => {
-        lensLayer
-          ?.querySelector(`.scene-code-row[data-ln="${line.ln}"]`)
-          ?.classList.remove('is-focused-row');
-      });
-      btn.addEventListener('click', () => handleLineInspect(line, btn));
-      return btn;
+    } else {
+      btn.className = 'crime-line-hit scene-code-row';
     }
-
-    const row = document.createElement('button');
-    row.type = 'button';
-    row.className = 'crime-line-hit scene-code-row';
-    row.dataset.ln = line.ln;
-    row.dataset.sabotaged = 'false';
-    row.setAttribute('aria-label', `Inspect line ${line.ln}: ${line.raw.trim()}`);
-    row.append(...createCodeRowContent(line, { forLens: false }));
-    row.addEventListener('focus', () => {
-      pointerActive = true;
-      lastPointerTime = performance.now();
-      focusLensOnElement(row);
-    });
-    row.addEventListener('click', () => handleLineInspect(line, row));
-    return row;
+    btn.append(...createCodeRowContent(line));
+    btn.addEventListener('click', () => handleLineInspect(line));
+    return btn;
   });
 
   exhibitPaperRows.replaceChildren(...rows);
-}
-
-function buildLensLayer() {
-  if (!lensLayer) return;
-
-  const canvas = document.createElement('div');
-  canvas.className = 'scene-canvas';
-  canvas.appendChild(buildBackdropGrid(true));
-
-  const fgMirror = document.createElement('div');
-  fgMirror.className = 'onboarding-foreground lens-foreground-grid';
-
-  const leftMirror = document.createElement('div');
-  leftMirror.className = 'onboarding-left';
-
-  const folderMirror = document.createElement('div');
-  folderMirror.className = 'folder-block';
-
-  const tabMirror = document.createElement('div');
-  tabMirror.className = 'folder-tab folder-tab--lens';
-  const dotMirror = document.createElement('span');
-  dotMirror.className = 'folder-tab-dot';
-  const tabLabel = document.createElement('span');
-  tabLabel.textContent = 'FOLDER SB-1974-09';
-  tabMirror.append(dotMirror, tabLabel);
-
-  const heroMirror = document.createElement('article');
-  heroMirror.className = 'onboarding-hero onboarding-hero--lens';
-
-  const heroHead = document.createElement('div');
-  heroHead.className = 'onboarding-hero-head';
-
-  const kicker = document.createElement('span');
-  kicker.className = 'onboarding-kicker';
-  kicker.textContent = 'EVIDENCE FILE // SABOTEUR LAB';
-
-  const chipMirror = document.createElement('span');
-  chipMirror.className = 'case-status-chip';
-  chipMirror.dataset.state = 'suspect';
-  chipMirror.textContent = 'TAMPERING SUSPECTED';
-  lensCaseChip = chipMirror;
-
-  heroHead.append(kicker, chipMirror);
-
-  const headline = document.createElement('h2');
-  headline.className = 'onboarding-headline';
-  headline.textContent = 'Someone tampered with your code.';
-
-  const sub = document.createElement('p');
-  sub.className = 'onboarding-sub';
-  sub.textContent = 'Find the sabotaged line. Fix it. Verify clean.';
-
-  const clueBar = document.createElement('div');
-  clueBar.className = 'onboarding-clue-bar';
-  const clueMirror = document.createElement('p');
-  clueMirror.className = 'crime-clue-status';
-  clueMirror.textContent =
-    clueStatus?.textContent?.trim() ||
-    'SWEEP MAGNIFIER OVER THE CODE · CLICK OR TAB TO THE SABOTAGED LINE';
-  lensClueStatus = clueMirror;
-  clueBar.appendChild(clueMirror);
-
-  heroMirror.append(heroHead, headline, sub, clueBar);
-  folderMirror.append(tabMirror, heroMirror);
-
-  const suspectBox = document.createElement('article');
-  suspectBox.className = 'scene-suspect-box scene-suspect-box--lens';
-
-  const suspectHeader = document.createElement('header');
-  suspectHeader.className = 'scene-suspect-header';
-  const headerText = document.createElement('span');
-  headerText.textContent = 'EXHIBIT A // SRC / USER_FUNCTION.PY — INSPECT BOUNDARY LOGIC';
-  const linesPill = document.createElement('span');
-  linesPill.className = 'exhibit-lines-pill';
-  linesPill.textContent = '6 LINES';
-  suspectHeader.append(headerText, linesPill);
-
-  const suspectRows = document.createElement('div');
-  suspectRows.className = 'scene-suspect-rows';
-
-  SUSPECT_LINES.forEach((line) => {
-    const row = document.createElement('div');
-    row.className = 'scene-code-row';
-    row.dataset.ln = line.ln;
-    if (line.sabotaged) {
-      row.classList.add('is-sabotaged-line');
-    }
-    row.append(...createCodeRowContent(line, { forLens: true }));
-    suspectRows.appendChild(row);
-  });
-
-  suspectBox.append(suspectHeader, suspectRows);
-  leftMirror.append(folderMirror, suspectBox);
-
-  const rightSpacer = document.createElement('div');
-  rightSpacer.className = 'lens-pass-spacer';
-
-  fgMirror.append(leftMirror, rightSpacer);
-  lensForegroundGrid = fgMirror;
-  canvas.appendChild(fgMirror);
-  lensLayer.replaceChildren(canvas);
 }
 
 function slamCrimeVerifiedStamp() {
@@ -492,16 +324,12 @@ function slamCrimeVerifiedStamp() {
 }
 
 function setClueStatusText(text, tone) {
-  for (const el of [clueStatus, lensClueStatus]) {
-    if (!el) continue;
-    el.dataset.tone = tone;
-    el.textContent = text;
-  }
+  if (!clueStatus) return;
+  clueStatus.dataset.tone = tone;
+  clueStatus.textContent = text;
 }
 
-function handleLineInspect(line, btn) {
-  focusLensOnElement(btn);
-
+function handleLineInspect(line) {
   if (line.sabotaged) {
     if (sceneVerified) {
       return;
@@ -511,8 +339,8 @@ function handleLineInspect(line, btn) {
       row.classList.add('is-verified-row');
     });
 
-    for (const badge of [document.getElementById('exhibit-badge'), lensExhibitBadge]) {
-      if (!badge) continue;
+    const badge = document.getElementById('exhibit-badge');
+    if (badge) {
       badge.textContent = 'VERIFIED BUG';
       badge.dataset.state = 'verified';
       badge.classList.remove('animate-stamp-slam');
@@ -520,13 +348,12 @@ function handleLineInspect(line, btn) {
       badge.classList.add('animate-stamp-slam');
     }
 
-    for (const chip of [caseStatusChip, lensCaseChip]) {
-      if (!chip) continue;
-      chip.textContent = 'BUG FOUND · READY';
-      chip.dataset.state = 'verified';
-      chip.classList.remove('animate-stamp-slam');
-      void chip.offsetWidth;
-      chip.classList.add('animate-stamp-slam');
+    if (caseStatusChip) {
+      caseStatusChip.textContent = 'BUG FOUND · READY';
+      caseStatusChip.dataset.state = 'verified';
+      caseStatusChip.classList.remove('animate-stamp-slam');
+      void caseStatusChip.offsetWidth;
+      caseStatusChip.classList.add('animate-stamp-slam');
     }
 
     setClueStatusText(
@@ -543,76 +370,6 @@ function handleLineInspect(line, btn) {
       'sabotage'
     );
   }
-}
-
-function syncScrollOffset() {
-  if (!lensForegroundGrid || !gate) return;
-  const scrollY = gate.scrollTop || 0;
-  lensForegroundGrid.style.transform = scrollY > 0 ? `translateY(${-scrollY}px)` : '';
-}
-
-function startLensLoop() {
-  if (!gate) return;
-
-  if (prefersReducedMotion()) {
-    parkLensOnSabotage();
-    return;
-  }
-
-  const start = performance.now();
-
-  const tick = (now) => {
-    if (!gate || !gate.isConnected || isEntering) {
-      driftRaf = null;
-      return;
-    }
-
-    const idleMs = now - lastPointerTime;
-    const isTouchLike = window.matchMedia && window.matchMedia('(hover: none)').matches;
-    if (!pointerActive || isTouchLike || idleMs > 4200) {
-      const box = exhibitPaperCard?.getBoundingClientRect();
-      const gateRect = gate.getBoundingClientRect();
-      if (box && gateRect.width && gateRect.height) {
-        const t = (now - start) * 0.00055;
-        const centerX = box.left - gateRect.left + box.width * 0.46;
-        const centerY = box.top - gateRect.top + box.height * 0.56;
-        const ampX = Math.max(85, Math.min(180, box.width * 0.34));
-        const ampY = Math.max(45, Math.min(92, box.height * 0.38));
-        const x = centerX + Math.sin(t * 1.15) * ampX;
-        const y = centerY + Math.sin(t * 1.9 + 0.7) * ampY;
-        setLensPositionPx(x, y);
-      }
-    }
-
-    driftRaf = window.requestAnimationFrame(tick);
-  };
-
-  driftRaf = window.requestAnimationFrame(tick);
-}
-
-function wireLensPointer() {
-  if (!gate) return;
-
-  gate.addEventListener('pointermove', (e) => {
-    if (e.pointerType === 'touch') return;
-    pointerActive = true;
-    lastPointerTime = performance.now();
-    const rect = gate.getBoundingClientRect();
-    setLensPositionPx(e.clientX - rect.left, e.clientY - rect.top);
-  });
-
-  gate.addEventListener('pointerleave', () => {
-    pointerActive = false;
-  });
-
-  gate.addEventListener('scroll', syncScrollOffset, { passive: true });
-
-  window.addEventListener('resize', () => {
-    syncScrollOffset();
-    if (prefersReducedMotion()) {
-      parkLensOnSabotage();
-    }
-  });
 }
 
 function showError(message) {
@@ -718,11 +475,6 @@ function updateSignedInView(user) {
 function enterLab() {
   if (isEntering || !gate) return;
   isEntering = true;
-
-  if (driftRaf !== null) {
-    window.cancelAnimationFrame(driftRaf);
-    driftRaf = null;
-  }
 
   if (passClearedSlot) {
     passClearedSlot.replaceChildren();
@@ -941,16 +693,6 @@ function initOnboarding() {
 
   buildPaperBackdrop();
   buildExhibitPaperRows();
-  buildLensLayer();
-  if (document.fonts && typeof document.fonts.ready?.then === 'function') {
-    document.fonts.ready.then(() => {
-      if (prefersReducedMotion()) {
-        parkLensOnSabotage();
-      }
-    });
-  }
-  wireLensPointer();
-  startLensLoop();
   wireAuthEvents();
   setAuthMode('signin');
   if (window.location.hash && window.location.hash.startsWith('#case=')) {

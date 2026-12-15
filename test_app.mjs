@@ -247,9 +247,10 @@ test('SABOTAGED stamp is completely cleared within 4 seconds', () => {
   assert.ok(380 + SABOTAGE_STAMP_TIMINGS.removeMs <= 4000);
 });
 
-test('DOM and CSS retain onboarding two-column card layout, unobstructed lens, collapsed settings, and clean UI invariants', () => {
+test('DOM and CSS retain balanced onboarding two-column layout without magnifying lens, collapsed settings, and clean UI invariants', () => {
   const html = fs.readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const css = fs.readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+  const onboardingJs = fs.readFileSync(new URL('./onboarding.js', import.meta.url), 'utf8');
   const appJs = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
 
   // Lab controls & invariants
@@ -262,17 +263,19 @@ test('DOM and CSS retain onboarding two-column card layout, unobstructed lens, c
   assert.match(html, /id="sr-results-live"/);
   assert.doesNotMatch(html, /window\.alert/);
 
-  // Onboarding two-column in-flow exhibit below hero, opaque cards, lens above hero/exhibit
+  // Onboarding two-column in-flow exhibit below hero, opaque cards, no magnifying lens/reticle
   assert.match(html, /class="folder-tab"[\s\S]*FOLDER SB-1974-09[\s\S]*id="onboarding-hero"[^>]*>[\s\S]*id="exhibit-paper-card"/);
-  assert.doesNotMatch(html, /id="scene-hit-layer"/);
+  assert.doesNotMatch(html, /id="scene-hit-layer"|id="scene-lens-layer"|id="lens-reticle"/);
+  assert.doesNotMatch(css, /\.scene-lens-layer|\.lens-reticle/);
+  assert.doesNotMatch(onboardingJs, /scene-lens-layer|lens-reticle|Magnifying Lens/);
   assert.match(css, /--paper:\s*#F1E2B2;/);
   assert.match(css, /--code-bg:\s*#1A1814;/);
   assert.match(css, /--electric:\s*#E07A00;/);
+  assert.match(css, /\.onboarding-gate\s*\{[\s\S]*overflow-y:\s*auto;/);
+  assert.match(css, /\.onboarding-foreground\s*\{[\s\S]*max-width:\s*1280px;[\s\S]*margin:\s*auto;/);
   assert.match(css, /\.scene-paper-layer[\s\S]*z-index:\s*1;/);
   assert.match(css, /\.onboarding-hero\s*\{[\s\S]*z-index:\s*3;[\s\S]*background-color:\s*var\(--paper-raised\)/);
   assert.match(css, /\.scene-suspect-box\s*\{[\s\S]*z-index:\s*3;[\s\S]*background-color:\s*var\(--paper-raised\)/);
-  assert.match(css, /\.scene-lens-layer\s*\{[\s\S]*z-index:\s*7;/);
-  assert.match(css, /\.lens-reticle\s*\{[\s\S]*z-index:\s*8;/);
   assert.match(css, /\.access-pass\s*\{[\s\S]*z-index:\s*12;[\s\S]*background-color:\s*var\(--paper-raised\)/);
   assert.match(css, /@media \(max-width:\s*1220px\),\s*\(max-height:\s*700px\)/);
 
